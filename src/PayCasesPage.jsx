@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSharedPolling } from "./useSharedPolling";
 import { PAY_CURRENCIES, PAY_CURRENCY_CODES, PAY_CURRENCIES_WITHOUT_DECIMALS } from "./payCurrencies";
+import PayImageAttachmentPicker from "./PayImageAttachmentPicker";
 
 function monedaPorCasino(casino) {
   if (PAY_CURRENCY_CODES.includes(casino?.currency)) return casino.currency;
@@ -22,6 +23,8 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("");
   const [operation, setOperation] = useState("Depósito");
+  const [attachments, setAttachments] = useState([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -30,6 +33,27 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
   const selectedCasino = activeCasinos.find((casino) => String(casino.id) === casinoId);
   const methods = selectedCasino?.paymentMethods || [];
   const currencyUsesDecimals = !PAY_CURRENCIES_WITHOUT_DECIMALS.includes(currency);
+
+  const addImageAttachments = (incomingFiles) => {
+    const acceptedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+    const validFiles = incomingFiles.filter((file) => acceptedTypes.includes(file.type));
+    const oversized = validFiles.some((file) => file.size > 12 * 1024 * 1024);
+    const remaining = Math.max(0, 5 - attachments.length);
+    setAttachments((current) => [...current, ...validFiles.filter((file) => file.size <= 12 * 1024 * 1024).slice(0, remaining)]);
+    if (!validFiles.length) {
+      setMessage("El portapapeles no contiene una imagen compatible. Pegá PNG, JPG, WEBP o GIF.");
+      setMessageError(true);
+    } else if (oversized) {
+      setMessage("Cada imagen puede pesar hasta 12 MB.");
+      setMessageError(true);
+    } else if (validFiles.length > remaining) {
+      setMessage("Podés adjuntar hasta 5 imágenes por registro.");
+      setMessageError(true);
+    } else {
+      setMessage("Imagen adjunta al registro.");
+      setMessageError(false);
+    }
+  };
 
   const refreshCasinos = async () => {
     const response = await fetch("/api/pay/casinos", { cache: "no-cache" });
@@ -71,14 +95,22 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
     }
     setSaving(true); setMessage("");
     try {
-      const response = await fetch("/api/pay/casos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ casinoId, paymentMethod, registrationType, manualReason, playerId, transactionId, externalOrderId, amount: numericAmount, currency, operation }) });
+      setUploadingImages(attachments.length > 0);
+      const uploadedAttachments = [];
+      for (const file of attachments) {
+        const upload = await fetch("/api/pay/caso-imagen", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+        const uploadResult = await upload.json();
+        if (!upload.ok) throw new Error(uploadResult.error || `No se pudo adjuntar ${file.name}.`);
+        uploadedAttachments.push({ ...uploadResult, name: file.name.slice(0, 200) });
+      }
+      const response = await fetch("/api/pay/casos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ casinoId, paymentMethod, registrationType, manualReason, playerId, transactionId, externalOrderId, amount: numericAmount, currency, operation, attachments: uploadedAttachments }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo guardar el caso.");
       const time = new Intl.DateTimeFormat("es-PY", { dateStyle: "short", timeStyle: "medium", timeZone: "America/Asuncion" }).format(new Date(result.createdAt));
-      setPlayerId(""); setTransactionId(""); setExternalOrderId(""); setManualReason(""); setRegistrationType("Normal"); setAmount(""); setCurrency(monedaPorCasino(selectedCasino));
+      setPlayerId(""); setTransactionId(""); setExternalOrderId(""); setManualReason(""); setRegistrationType("Normal"); setAmount(""); setCurrency(monedaPorCasino(selectedCasino)); setAttachments([]);
       setMessage(`Caso registrado el ${time} por ${result.agentName || result.author || "Agente"}.`);
     } catch (error) { setMessage(error.message); setMessageError(true); }
-    finally { setSaving(false); }
+    finally { setSaving(false); setUploadingImages(false); }
   };
 
   return <div className="app pay-app" style={getBrandStyles(content)}>
@@ -98,10 +130,11 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
           <label>Monto (obligatorio)<input name="amount" type="number" inputMode="decimal" min={currencyUsesDecimals ? "0.01" : "1"} step={currencyUsesDecimals ? "0.01" : "1"} value={amount} onChange={(event) => setAmount(event.target.value)} required placeholder="Ingresá el monto" /></label>
           <label>Moneda<select name="currency" value={currency} onChange={(event) => setCurrency(event.target.value)} required disabled={Boolean(monedaPorCasino(selectedCasino))}><option value="">Elegí una moneda</option>{PAY_CURRENCIES.map(({ code, name }) => <option key={code} value={code}>{code} · {name}</option>)}</select>{monedaPorCasino(selectedCasino) && <small>Moneda predeterminada asignada por administración.</small>}</label>
           <label>Operación<select value={operation} onChange={(event) => setOperation(event.target.value)}><option>Depósito</option><option>Retiro</option></select></label>
+          <div className="pay-case-attachments"><strong>Capturas o imágenes (opcional)</strong><PayImageAttachmentPicker files={attachments} onFiles={addImageAttachments} onRemove={(index) => setAttachments((current) => current.filter((_, fileIndex) => fileIndex !== index))} multiple maxFiles={5} inputId="pay-case-images" /></div>
           {!loading && !activeCasinos.length && <p className="pay-case-empty">Todavía no hay casinos activos. Pedile a un administrador que configure casinos y métodos de pago.</p>}
           {selectedCasino && !methods.length && <p className="pay-case-empty">Este casino aún no tiene métodos de pago configurados por administración.</p>}
           {message && <p className={`pay-notice ${messageError ? "pay-notice-error" : ""}`} role={messageError ? "alert" : "status"}>{message}</p>}
-          <button type="submit" disabled={saving || loading || !activeCasinos.length || !methods.length}>{saving ? "Guardando…" : "Guardar caso"} <span>→</span></button>
+          <button type="submit" disabled={saving || uploadingImages || loading || !activeCasinos.length || !methods.length}>{saving ? (uploadingImages ? "Subiendo imágenes…" : "Guardando…") : "Guardar caso"} <span>→</span></button>
         </form>
       </section>
     </main>

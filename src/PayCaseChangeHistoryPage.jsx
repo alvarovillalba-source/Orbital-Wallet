@@ -37,6 +37,14 @@ export default function PayCaseChangeHistoryPage({ content, getBrandStyles, Head
   const [agentFilter, setAgentFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [previewAttachment, setPreviewAttachment] = useState(null);
+
+  useEffect(() => {
+    if (!previewAttachment) return undefined;
+    const closeOnEscape = (event) => { if (event.key === "Escape") setPreviewAttachment(null); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [previewAttachment]);
 
   useEffect(() => {
     Promise.all([
@@ -87,20 +95,24 @@ export default function PayCaseChangeHistoryPage({ content, getBrandStyles, Head
           const currentSnapshot = caseSnapshots.find((record) => record.id === item.caseId) || {};
           const original = item.originalRecord || { ...currentSnapshot, ...(item.previousValues || {}) };
           const changes = item.changes || {};
-          const changedValues = Object.entries(changes).filter(([key, value]) => key !== "casinoId" && String(original[key] ?? "") !== String(value ?? ""));
+          const changedValues = Object.entries(changes).filter(([key, value]) => !["casinoId", "attachments", "replacementAttachment"].includes(key) && String(original[key] ?? "") !== String(value ?? ""));
           const approved = item.status === "Aprobada";
-          const originalEntries = Object.entries(original).filter(([key]) => !["id", "createdByUsername"].includes(key));
+          const originalEntries = Object.entries(original).filter(([key]) => !["id", "createdByUsername", "attachments"].includes(key));
+          const originalAttachments = Array.isArray(original.attachments) ? original.attachments : [];
+          const requestedAttachments = Array.isArray(changes.attachments) ? changes.attachments : changes.replacementAttachment ? [changes.replacementAttachment] : originalAttachments;
           return <article key={item.id}>
             <header className="pay-request-history-card-header"><div><small className="pay-request-history-eyebrow">CASO {String(item.caseId || "").slice(0, 8)}</small><strong>{item.requestedBy || item.requestedByUsername || "Agente"}</strong><small>Enviada {fechaHoraParaguay(item.requestedAt)}</small></div><span className={`pay-request-history-status ${approved ? "is-approved" : item.status === "Rechazada" ? "is-rejected" : ""}`}>{item.status}</span></header>
             <div className="pay-request-history-reason"><strong>Motivo informado por el agente</strong><p>{item.reason || "—"}</p></div>
             <div className="pay-request-history-diff-wrap"><div className="pay-request-history-section-heading"><div><small>COMPARACIÓN</small><h3>Original vs. {approved ? "aplicado" : "solicitado"}</h3></div><span>{changedValues.length} {changedValues.length === 1 ? "dato" : "datos"}</span></div>
               {changedValues.length ? <div className="pay-request-history-table-wrap"><table className="pay-request-history-table"><thead><tr><th>Campo</th><th>Valor original</th><th>{approved ? "Valor aplicado" : "Valor solicitado"}</th></tr></thead><tbody>{changedValues.map(([key, value]) => <tr key={key}><th>{labels[key] || key}</th><td>{formatoValor(original[key], key, original.currency)}</td><td>{formatoValor(value, key, changes.currency)}</td></tr>)}</tbody></table></div> : <p className="pay-request-history-no-diff">No se registraron diferencias de campos.</p>}
             </div>
+            <div className="pay-request-history-images"><div><small>IMÁGENES ORIGINALES</small>{originalAttachments.length ? <div className="pay-request-history-thumbnails">{originalAttachments.map((file, index) => <button type="button" key={`${file.url}-${index}`} onClick={() => setPreviewAttachment(file)}><img src={file.url} alt={file.name || `Imagen original ${index + 1}`} /><span>{file.name || `Captura ${index + 1}`}</span></button>)}</div> : <p>La orden original no tenía imágenes.</p>}</div><div><small>{approved ? "IMÁGENES APLICADAS" : "IMÁGENES SOLICITADAS"}</small>{requestedAttachments.length ? <div className="pay-request-history-thumbnails">{requestedAttachments.map((file, index) => <button type="button" key={`${file.url}-${index}`} onClick={() => setPreviewAttachment(file)}><img src={file.url} alt={file.name || `Imagen modificada ${index + 1}`} /><span>{file.name || `Captura ${index + 1}`}</span></button>)}</div> : <p>No se adjuntaron imágenes a la solicitud.</p>}</div></div>
             <details className="pay-request-original-details"><summary>Ver todos los datos originales de la orden</summary><div className="pay-request-original-grid">{originalEntries.map(([key, value]) => <div key={key}><strong>{labels[key] || key}</strong><span>{key === "amount" ? formatoValor(value, key, original.currency) : formatoValor(value, key, original.currency)}</span></div>)}</div></details>
             <footer><span>Revisada {fechaHoraParaguay(item.reviewedAt)}</span><span>Por {item.reviewedBy || "Administración"}</span>{item.reviewNote && <span>{item.reviewNote}</span>}</footer>
           </article>;
         })}</div> : <div className="casino-empty"><strong>{requests.length ? "No hay solicitudes que coincidan con los filtros" : "Todavía no hay solicitudes revisadas"}<p>{requests.length ? "Probá cambiar los criterios o limpiá los filtros." : "Las solicitudes aprobadas, rechazadas o canceladas aparecerán aquí con su motivo y comparación."}</p></strong></div>}
       </section>
+      {previewAttachment && <div className="pay-image-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewAttachment(null); }}><section className="pay-image-preview" role="dialog" aria-modal="true" aria-label={`Previsualización: ${previewAttachment.name || "captura"}`}><header><strong>{previewAttachment.name || "Captura adjunta"}</strong><button type="button" onClick={() => setPreviewAttachment(null)} aria-label="Cerrar previsualización">×</button></header><img src={previewAttachment.url} alt={previewAttachment.name || "Captura adjunta al caso"} /></section></div>}
     </main>
   </div>;
 }

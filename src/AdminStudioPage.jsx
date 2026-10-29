@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 
 export default function AdminStudioPage({ content, getBrandStyles, Header, onSaveContent }) {
+  const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const frameRef = useRef(null);
   const [busy, setBusy] = useState(false);
 
@@ -22,9 +24,11 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
       }
       if (data.type === "orbital-studio-import-url") {
         if (busy) return;
+        const password = await requestPassword("Ingresá tu contraseña para confirmar la importación.");
+        if (password === null) return;
         setBusy(true);
         try {
-          const response = await fetch("/api/pay/guia-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: data.url }) });
+          const response = await fetch("/api/pay/guia-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: data.url, password }) });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "No se pudo importar esa URL.");
           frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-url-result", ok: true, ...result }, "*");
@@ -34,15 +38,17 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
         return;
       }
       if (data.type !== "orbital-studio-publish" || busy) return;
+      const password = await requestPassword("Ingresá tu contraseña para confirmar y publicar el documento.");
+      if (password === null) return;
       setBusy(true);
       try {
-        const html = await uploadInlineImages(String(data.html || ""));
-        const contentHtml = await uploadInlineImages(String(data.content || ""), true);
+        const html = await uploadInlineImages(String(data.html || ""), false, password);
+        const contentHtml = await uploadInlineImages(String(data.content || ""), true, password);
         if (!String(data.title || "").trim()) throw new Error("Ingresá el nombre del documento.");
         if (data.destination === "wallet") {
           const imported = await fetch("/api/documentos/importar-individual", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title: data.title, categoryTarget: data.categoryTarget, fileName: "orbital-studio.html", content: html, config: content }),
+            body: JSON.stringify({ title: data.title, categoryTarget: data.categoryTarget, fileName: "orbital-studio.html", content: html, config: content, password }),
           });
           const result = await imported.json();
           if (!imported.ok) throw new Error(result.error || "No se pudo publicar el documento en Wallet.");
@@ -53,7 +59,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           if (!listed.ok) throw new Error("No se pudo cargar la lista de guías de Pay.");
           const guides = await listed.json();
           const guide = { id: crypto.randomUUID(), title: String(data.title).trim(), kind: String(data.kind || "Documentación"), description: String(data.description || ""), steps: [], content: contentHtml, updatedAt: new Date().toISOString() };
-          const saved = await fetch("/api/pay/guias", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([...guides, guide]) });
+          const saved = await fetch("/api/pay/guias", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guides: [...guides, guide], password }) });
           const result = await saved.json();
           if (!saved.ok) throw new Error(result.error || "No se pudo publicar la guía en Pay.");
           frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-publish-result", ok: true, message: `“${data.title}” se agregó a Orbital Pay.` }, "*");
@@ -66,7 +72,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
     const themeObserver = new MutationObserver(sendTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => { window.removeEventListener("message", receive); themeObserver.disconnect(); };
-  }, [content, onSaveContent, busy]);
+  }, [content, onSaveContent, busy, requestPassword]);
 
   return (
     <div className="app admin-studio-app" style={getBrandStyles(content)}>
@@ -92,17 +98,18 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
         />
         {busy && <div className="admin-studio-saving" role="status">Publicando documento en el módulo elegido…</div>}
       </main>
+      {passwordDialog}
     </div>
   );
 }
 
-async function uploadInlineImages(html, fragment = false) {
+async function uploadInlineImages(html, fragment = false, adminPassword = "") {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   for (const image of parsed.querySelectorAll("img[src^='data:image/']")) {
     const response = await fetch(image.src);
     const file = await response.blob();
     if (file.size > 12 * 1024 * 1024) throw new Error(`La imagen ${image.alt || "sin nombre"} supera 12 MB.`);
-    const uploaded = await fetch("/api/documentos/imagen", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+    const uploaded = await fetch("/api/documentos/imagen", { method: "POST", headers: { "Content-Type": file.type, ...(adminPassword ? { "X-Admin-Password": encodeURIComponent(adminPassword) } : {}) }, body: file });
     const result = await uploaded.json();
     if (!uploaded.ok) throw new Error(result.error || "No se pudo guardar una imagen.");
     image.src = result.url;

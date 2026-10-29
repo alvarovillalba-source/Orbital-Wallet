@@ -10,12 +10,15 @@ import { PAY_CURRENCY_CODES, PAY_CURRENCIES_WITHOUT_DECIMALS } from './src/payCu
 
 const comunicadosFile = path.resolve(process.cwd(), 'data/comunicados.json')
 const configFile = path.resolve(process.cwd(), 'data/site-config.json')
+const simulatorConfigFile = path.resolve(process.cwd(), 'data/simulator-config.json')
 const usuariosFile = path.resolve(process.cwd(), 'data/usuarios.json')
 const payCasinosFile = path.resolve(process.cwd(), 'data/pay-casinos.json')
 const payCasesFile = path.resolve(process.cwd(), 'data/pay-cases.json')
 const deletedPayCasesFile = path.resolve(process.cwd(), 'data/pay-casos-eliminados.json')
 const payCaseChangeRequestsFile = path.resolve(process.cwd(), 'data/pay-casos-solicitudes.json')
+const payCaseImagesDirectory = path.resolve(process.cwd(), 'data/pay-casos-imagenes')
 const payGuidesFile = path.resolve(process.cwd(), 'data/pay-guides.json')
+const notificationsFile = path.resolve(process.cwd(), 'data/notificaciones.json')
 const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
 const authSessions = new Map()
 
@@ -99,6 +102,94 @@ function sendJson(response, status, data) {
   response.statusCode = status
   response.setHeader('Content-Type', 'application/json')
   response.end(JSON.stringify(data))
+}
+
+function readNotifications() {
+  if (!fs.existsSync(notificationsFile)) return []
+  try {
+    const notifications = JSON.parse(fs.readFileSync(notificationsFile, 'utf8'))
+    return Array.isArray(notifications) ? notifications : []
+  } catch { return [] }
+}
+
+function saveNotifications(notifications) {
+  fs.writeFileSync(notificationsFile, JSON.stringify(notifications.slice(-500), null, 2))
+}
+
+function publishNotifications(events, actor) {
+  if (!events.length) return
+  const author = String(actor?.displayName || actor?.name || actor?.username || 'Administración')
+  const timestamp = new Date().toISOString()
+  const notifications = readNotifications()
+  notifications.push(...events.map((event) => ({
+    id: randomBytes(12).toString('hex'),
+    ...event,
+    author,
+    createdAt: timestamp,
+    readBy: [],
+  })))
+  saveNotifications(notifications)
+}
+
+function plainText(value) {
+  return String(value || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim()
+}
+
+function recordGuideChanges(previousGuides, nextGuides, actor) {
+  const previous = new Map((previousGuides || []).map((guide) => [String(guide.id), guide]))
+  const next = new Map((nextGuides || []).map((guide) => [String(guide.id), guide]))
+  const events = []
+  for (const [id, guide] of next) {
+    const oldGuide = previous.get(id)
+    const signature = (item) => createHash('sha256').update(JSON.stringify({ title: item.title, kind: item.kind, description: item.description, steps: item.steps, content: item.content, htmlDocument: item.htmlDocument, sourceUrl: item.sourceUrl, attachment: item.attachment })).digest('hex')
+    if (!oldGuide) events.push({ project: 'pay', title: `Nueva guía: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} agregó una guía de Orbital Pay.`, href: `/orbital-pay/guia/${encodeURIComponent(id)}` })
+    else if (signature(oldGuide) !== signature(guide)) events.push({ project: 'pay', title: `Guía actualizada: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} modificó una guía de Orbital Pay.`, href: `/orbital-pay/guia/${encodeURIComponent(id)}` })
+  }
+  for (const [id, guide] of previous) {
+    if (!next.has(id)) events.push({ project: 'pay', title: `Guía eliminada: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} eliminó una guía de Orbital Pay.`, href: '/orbital-pay#documentacion' })
+  }
+  publishNotifications(events, actor)
+}
+
+function recordWalletDocumentChanges(previousConfig, nextConfig, actor) {
+  const documents = (config) => (config?.categories || []).flatMap((category) => (category.documents || []).map((document) => ({ category, document, key: `${category.target}:${document.id || document.title}` })))
+  const previous = new Map(documents(previousConfig).map((item) => [item.key, item]))
+  const next = new Map(documents(nextConfig).map((item) => [item.key, item]))
+  const events = []
+  const signature = (document) => createHash('sha256').update(JSON.stringify({ title: document.title, url: document.url, content: document.content, originalHtmlUrl: document.originalHtmlUrl })).digest('hex')
+  for (const [key, item] of next) {
+    const oldItem = previous.get(key)
+    const title = item.document.title || 'Documento'
+    if (!oldItem) events.push({ project: 'wallet', title: `Nueva guía: ${title}`, summary: `Se agregó una guía en ${item.category.title || 'Orbital Wallet'}.`, href: `/${item.category.target}` })
+    else if (signature(oldItem.document) !== signature(item.document)) events.push({ project: 'wallet', title: `Guía actualizada: ${title}`, summary: `Se modificó una guía en ${item.category.title || 'Orbital Wallet'}.`, href: `/${item.category.target}` })
+  }
+  for (const [key, item] of previous) {
+    if (!next.has(key)) events.push({ project: 'wallet', title: `Guía eliminada: ${item.document.title || 'Documento'}`, summary: `Se eliminó una guía de ${item.category.title || 'Orbital Wallet'}.`, href: `/${item.category.target}` })
+  }
+  publishNotifications(events, actor)
+}
+
+function recordCommunicationChanges(previousItems, nextItems, actor) {
+  const keyFor = (item) => String(item.id || item.publishedAt || `${item.project || 'wallet'}:${item.date || ''}:${item.time || ''}`)
+  const previous = new Map((previousItems || []).map((item, index) => [keyFor(item, index), item]))
+  const next = new Map((nextItems || []).map((item, index) => [keyFor(item, index), item]))
+  const events = []
+  const signature = (item) => createHash('sha256').update(JSON.stringify({ message: item.message, project: item.project, publishedAt: item.publishedAt, date: item.date, time: item.time })).digest('hex')
+  for (const [key, item] of next) {
+    const oldItem = previous.get(key)
+    const project = item.project === 'pay' ? 'pay' : 'wallet'
+    const message = plainText(item.message).slice(0, 100)
+    const label = project === 'pay' ? 'Orbital Pay' : 'Orbital Wallet'
+    if (!oldItem) events.push({ project, title: `Nuevo comunicado · ${label}`, summary: message || 'Se publicó un nuevo comunicado.', href: project === 'pay' ? '/orbital-pay/comunicados/anteriores' : '/comunicados/anteriores' })
+    else if (signature(oldItem) !== signature(item)) events.push({ project, title: `Comunicado actualizado · ${label}`, summary: message || 'Se modificó un comunicado.', href: project === 'pay' ? '/orbital-pay/comunicados/anteriores' : '/comunicados/anteriores' })
+  }
+  for (const [key, item] of previous) {
+    if (next.has(key)) continue
+    const project = item.project === 'pay' ? 'pay' : 'wallet'
+    const label = project === 'pay' ? 'Orbital Pay' : 'Orbital Wallet'
+    events.push({ project, title: `Comunicado eliminado · ${label}`, summary: plainText(item.message).slice(0, 100) || 'Se eliminó un comunicado.', href: project === 'pay' ? '/orbital-pay/comunicados/anteriores' : '/comunicados/anteriores' })
+  }
+  publishNotifications(events, actor)
 }
 
 function slugifyDocumentTitle(title) {
@@ -461,9 +552,63 @@ function comunicadosApi() {
   return {
     name: 'comunicados-api',
     configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const method = String(request.method || 'GET').toUpperCase()
+        if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return next()
+        const pathname = String(request.url || '').split('?')[0]
+        if (!pathname.startsWith('/api/')) return next()
+        if (['/api/auth/login', '/api/auth/logout'].includes(pathname)) return next()
+        const actor = currentSessionUser(request)
+        if (actor?.role !== 'administrador') return next()
+        const endpointConfirmsPassword = (
+          (pathname === '/api/pay/guias' && ['PUT', 'DELETE'].includes(method))
+          || (pathname === '/api/pay/guia-url' && method === 'POST')
+          || (pathname === '/api/pay/guia-archivo' && method === 'POST')
+          || (pathname === '/api/documentos/importar-individual' && method === 'POST')
+        )
+        if (endpointConfirmsPassword) return next()
+        let password = ''
+        try { password = decodeURIComponent(String(request.headers['x-admin-password'] || '')) }
+        catch { return sendJson(response, 400, { error: 'La contraseña de confirmación no es válida.' }) }
+        if (!verifyPassword(password, actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
+        return next()
+      })
+
       server.middlewares.use('/api/health', (request, response, next) => {
         if (request.method !== 'GET') return next()
         return sendJson(response, 200, { status: 'ok' })
+      })
+
+      server.middlewares.use('/api/simulator-config', (request, response, next) => {
+        if (request.method === 'GET') {
+          try {
+            const config = fs.existsSync(simulatorConfigFile)
+              ? JSON.parse(fs.readFileSync(simulatorConfigFile, 'utf8'))
+              : {}
+            return sendJson(response, 200, config)
+          } catch {
+            return sendJson(response, 500, { error: 'No se pudo leer la configuración del simulador.' })
+          }
+        }
+        if (request.method !== 'POST') return next()
+        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        let body = ''
+        let tooLarge = false
+        request.on('data', (chunk) => {
+          if (body.length + chunk.length > 2 * 1024 * 1024) tooLarge = true
+          else if (!tooLarge) body += chunk
+        })
+        request.on('end', () => {
+          if (tooLarge) return sendJson(response, 413, { error: 'La configuración supera el tamaño permitido.' })
+          try {
+            const config = JSON.parse(body)
+            if (!config || !Array.isArray(config.ios) || !Array.isArray(config.android)) return sendJson(response, 400, { error: 'La configuración debe incluir funciones de iOS y Android.' })
+            fs.writeFileSync(simulatorConfigFile, JSON.stringify(config, null, 2))
+            return sendJson(response, 200, { ok: true })
+          } catch {
+            return sendJson(response, 400, { error: 'No se pudo guardar la configuración del simulador.' })
+          }
+        })
       })
 
       server.middlewares.use('/api/config', (request, response, next) => {
@@ -482,7 +627,8 @@ function comunicadosApi() {
         }
 
         if (request.method === 'POST') {
-          if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
+          const actor = currentSessionUser(request)
+          if (actor?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
           let body = ''
           request.on('data', (chunk) => {
             body += chunk
@@ -490,7 +636,9 @@ function comunicadosApi() {
           request.on('end', () => {
             try {
               const config = JSON.parse(body)
+              const previousConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'))
               fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
+              recordWalletDocumentChanges(previousConfig, config, actor)
               response.setHeader('Content-Type', 'application/json')
               response.end(JSON.stringify({ ok: true }))
             } catch {
@@ -509,11 +657,56 @@ function comunicadosApi() {
         return user && (user.role === 'administrador' || user.projects?.includes('pay'))
       }
 
+      server.middlewares.use('/api/pay/caso-imagen', (request, response, next) => {
+        if (!['GET', 'POST'].includes(request.method)) return next()
+        if (!canUsePay(request)) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
+        const mimeByExtension = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }
+        if (request.method === 'GET') {
+          const fileName = new URL(request.url, 'http://localhost').searchParams.get('file') || ''
+          if (!/^[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(fileName)) return sendJson(response, 404, { error: 'Imagen no encontrada.' })
+          const filePath = path.join(payCaseImagesDirectory, fileName)
+          if (!fs.existsSync(filePath)) return sendJson(response, 404, { error: 'Imagen no encontrada.' })
+          response.statusCode = 200
+          response.setHeader('Content-Type', mimeByExtension[fileName.split('.').pop()])
+          response.setHeader('Cache-Control', 'private, no-store')
+          response.setHeader('X-Content-Type-Options', 'nosniff')
+          fs.createReadStream(filePath).pipe(response)
+          return
+        }
+        const mimeTypes = {
+          'image/png': { extension: 'png', valid: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
+          'image/jpeg': { extension: 'jpg', valid: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
+          'image/webp': { extension: 'webp', valid: (buffer) => buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP' },
+          'image/gif': { extension: 'gif', valid: (buffer) => ['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6)) },
+        }
+        const imageType = mimeTypes[String(request.headers['content-type'] || '').split(';')[0].toLowerCase()]
+        if (!imageType) return sendJson(response, 415, { error: 'Solo se permiten imágenes PNG, JPG, WEBP o GIF.' })
+        const chunks = []
+        let size = 0
+        let tooLarge = false
+        request.on('data', (chunk) => {
+          size += chunk.length
+          if (size > 12 * 1024 * 1024) { tooLarge = true; chunks.length = 0 }
+          else if (!tooLarge) chunks.push(chunk)
+        })
+        request.on('end', () => {
+          if (tooLarge) return sendJson(response, 413, { error: 'Cada imagen puede pesar hasta 12 MB.' })
+          const image = Buffer.concat(chunks)
+          if (!image.length || !imageType.valid(image)) return sendJson(response, 400, { error: 'El archivo recibido no es una imagen válida.' })
+          const fileName = `${createHash('sha256').update(image).digest('hex').slice(0, 24)}.${imageType.extension}`
+          fs.mkdirSync(payCaseImagesDirectory, { recursive: true })
+          fs.writeFileSync(path.join(payCaseImagesDirectory, fileName), image)
+          return sendJson(response, 201, { url: `/api/pay/caso-imagen?file=${fileName}`, name: fileName, size, type: mimeByExtension[imageType.extension] })
+        })
+      })
+
       server.middlewares.use('/api/pay/guia-url', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede importar guías.' })
+        const actor = currentSessionUser(request)
+        if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede importar guías.' })
         try {
-          const { url } = await readRequestBody(request)
+          const { url, password } = await readRequestBody(request)
+          if (!verifyPassword(String(password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
           if (typeof url !== 'string' || !url.trim() || url.length > 4000) return sendJson(response, 400, { error: 'Ingresá una URL válida de hasta 4000 caracteres.' })
           const guide = await importarGuiaDesdeUrl(url.trim())
           return sendJson(response, 200, guide)
@@ -541,6 +734,9 @@ function comunicadosApi() {
         }
         if (request.method !== 'POST') return next()
         if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede importar documentos.' })
+        let confirmationPassword = ''
+        try { confirmationPassword = decodeURIComponent(String(request.headers['x-admin-password'] || '')) } catch { return sendJson(response, 400, { error: 'La contraseña de confirmación no es válida.' }) }
+        if (!verifyPassword(confirmationPassword, actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
         const originalName = path.basename(decodeURIComponent(String(request.headers['x-file-name'] || 'documento').slice(0, 180)))
         const extension = path.extname(originalName).toLowerCase()
         if (!['.pdf', '.doc', '.docx', '.txt', '.md', '.html', '.htm'].includes(extension)) return sendJson(response, 415, { error: 'Formato no permitido. Usá PDF, DOC, DOCX, TXT, MD o HTML.' })
@@ -560,16 +756,31 @@ function comunicadosApi() {
       })
 
       server.middlewares.use('/api/pay/guias', async (request, response, next) => {
-        if (!['GET', 'PUT'].includes(request.method)) return next()
+        if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return next()
         const actor = currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         if (!fs.existsSync(payGuidesFile)) fs.writeFileSync(payGuidesFile, '[]')
         if (request.method === 'GET') return sendJson(response, 200, JSON.parse(fs.readFileSync(payGuidesFile, 'utf8')))
         if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar las guías.' })
         try {
-          const guides = await readRequestBody(request)
+          if (request.method === 'DELETE') {
+            const input = await readRequestBody(request)
+            if (!input || typeof input.id !== 'string' || !input.id.trim() || input.id.length > 200) return sendJson(response, 400, { error: 'Indicá una guía válida para eliminar.' })
+            if (!verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
+            const guides = JSON.parse(fs.readFileSync(payGuidesFile, 'utf8'))
+            const remaining = guides.filter((guide) => String(guide.id) !== input.id)
+            if (remaining.length === guides.length) return sendJson(response, 404, { error: 'No se encontró la guía.' })
+            fs.writeFileSync(payGuidesFile, JSON.stringify(remaining, null, 2))
+            recordGuideChanges(guides, remaining, actor)
+            return sendJson(response, 200, { ok: true })
+          }
+          const input = await readRequestBody(request)
+          if (!verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
+          const guides = input.guides
           if (!Array.isArray(guides) || guides.length > 500 || guides.some((guide) => !guide || typeof guide.id !== 'string' || typeof guide.title !== 'string' || !guide.title.trim() || guide.title.length > 200 || typeof guide.kind !== 'string' || typeof guide.description !== 'string' || guide.description.length > 5000 || !Array.isArray(guide.steps) || guide.steps.length > 100 || guide.steps.some((step) => typeof step !== 'string' || step.length > 2000) || typeof (guide.content || '') !== 'string' || (guide.content || '').length > 100000 || (guide.htmlDocument && (typeof guide.htmlDocument !== 'string' || guide.htmlDocument.length > 2 * 1024 * 1024)) || (guide.sourceUrl && (typeof guide.sourceUrl !== 'string' || guide.sourceUrl.length > 4000 || !/^https:\/\//i.test(guide.sourceUrl))) || (guide.attachment && typeof guide.attachment.url !== 'string'))) return sendJson(response, 400, { error: 'Revisá los campos de las guías antes de guardar.' })
+          const previousGuides = JSON.parse(fs.readFileSync(payGuidesFile, 'utf8'))
           fs.writeFileSync(payGuidesFile, JSON.stringify(guides, null, 2))
+          recordGuideChanges(previousGuides, guides, actor)
           return sendJson(response, 200, { ok: true })
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar las guías.' }) }
       })
@@ -645,9 +856,9 @@ function comunicadosApi() {
           return sendJson(response, 200, visibleRequests.sort((a, b) => new Date(b.requestedAt) - new Date(a.requestedAt)))
         }
         if (request.method !== 'POST') return sendJson(response, 405, { error: 'Método no permitido.' })
-        if (actor.role === 'administrador') return sendJson(response, 403, { error: 'Las solicitudes deben ser enviadas por el agente responsable del caso.' })
         try {
           const input = await readRequestBody(request)
+          if (actor.role === 'administrador' && input.requestMode !== 'agent') return sendJson(response, 403, { error: 'Para solicitar una modificación, cambiá al modo agente.' })
           const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
           if (!input.caseId || !reason || reason.length > 1000 || !input.changes || typeof input.changes !== 'object') return sendJson(response, 400, { error: 'Indicá el motivo y los cambios solicitados.' })
           const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
@@ -665,8 +876,11 @@ function comunicadosApi() {
           const registrationType = change.registrationType || 'Normal'
           const manualReason = typeof change.manualReason === 'string' ? change.manualReason.trim() : ''
           const externalOrderId = typeof change.externalOrderId === 'string' ? change.externalOrderId.trim() : ''
+          const replacementAttachment = change.replacementAttachment
+          if (replacementAttachment !== undefined && (!replacementAttachment || typeof replacementAttachment.name !== 'string' || replacementAttachment.name.length > 200 || typeof replacementAttachment.url !== 'string' || !/^\/api\/pay\/caso-imagen\?file=[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(replacementAttachment.url) || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(replacementAttachment.type) || !Number.isFinite(replacementAttachment.size) || replacementAttachment.size <= 0 || replacementAttachment.size > 12 * 1024 * 1024)) return sendJson(response, 400, { error: 'La imagen de reemplazo no es válida.' })
           if (!casino || !paymentMethod || !validAmount || !['Normal', 'Manual'].includes(registrationType) || !['Depósito', 'Retiro'].includes(change.operation) || typeof change.playerId !== 'string' || !change.playerId.trim() || change.playerId.length > 120 || typeof change.transactionId !== 'string' || !change.transactionId.trim() || change.transactionId.length > 160 || externalOrderId.length > 160 || (registrationType === 'Normal' && !externalOrderId) || (registrationType === 'Manual' && (!manualReason || manualReason.length > 1000))) return sendJson(response, 400, { error: 'Revisá los datos del caso antes de enviar la solicitud.' })
           const normalizedChanges = { casinoId: String(casino.id), casino: casino.name, paymentMethod, registrationType, manualReason: registrationType === 'Manual' ? manualReason : '', playerId: change.playerId.trim(), transactionId: change.transactionId.trim(), externalOrderId, amount, currency, operation: change.operation }
+          if (replacementAttachment) normalizedChanges.attachments = [{ url: replacementAttachment.url, name: replacementAttachment.name, size: replacementAttachment.size, type: replacementAttachment.type }]
           const changeRequest = { id: randomBytes(16).toString('hex'), caseId: record.id, requestedBy: String(actor.displayName || actor.name || actor.username), requestedByUsername: actor.username, requestedAt: new Date().toISOString(), reason, changes: normalizedChanges, originalRecord: { ...record }, previousValues: Object.fromEntries(Object.keys(normalizedChanges).map((key) => [key, record[key]])), status: 'Pendiente' }
           pending.push(changeRequest)
           fs.writeFileSync(payCaseChangeRequestsFile, JSON.stringify(pending, null, 2))
@@ -745,7 +959,9 @@ function comunicadosApi() {
           const registrationType = input?.registrationType || 'Normal'
           const externalOrderId = typeof input?.externalOrderId === 'string' ? input.externalOrderId.trim() : ''
           const manualReason = typeof input?.manualReason === 'string' ? input.manualReason.trim() : ''
+          const attachments = input?.attachments === undefined ? [] : input.attachments
           if (!input || typeof input !== 'object') return sendJson(response, 400, { error: 'No se recibieron datos válidos para el caso.' })
+          if (!Array.isArray(attachments) || attachments.length > 5 || attachments.some((file) => !file || typeof file.name !== 'string' || file.name.length > 200 || typeof file.url !== 'string' || !/^\/api\/pay\/caso-imagen\?file=[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(file.url))) return sendJson(response, 400, { error: 'Los adjuntos no son válidos. Podés incluir hasta 5 imágenes cargadas.' })
           if (!['Normal', 'Manual'].includes(registrationType)) return sendJson(response, 400, { error: 'Elegí Registro normal o Registro manual.' })
           if (!['Depósito', 'Retiro'].includes(input.operation)) return sendJson(response, 400, { error: 'Elegí Depósito o Retiro como operación.' })
           if (!validAmount) {
@@ -766,7 +982,7 @@ function comunicadosApi() {
           if (!fs.existsSync(payCasesFile)) fs.writeFileSync(payCasesFile, '[]')
           const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
           const agentName = String(actor.displayName || actor.name || actor.username || 'Agente').trim()
-          const record = { id: randomBytes(16).toString('hex'), casinoId: String(casino.id), casino: casino.name, paymentMethod, registrationType, manualReason: registrationType === 'Manual' ? manualReason : '', playerId: input.playerId.trim(), transactionId: input.transactionId.trim(), externalOrderId, amount: input.amount, currency, operation: input.operation, createdAt: new Date().toISOString(), createdByUsername: actor.username, agentName, author: agentName }
+          const record = { id: randomBytes(16).toString('hex'), casinoId: String(casino.id), casino: casino.name, paymentMethod, registrationType, manualReason: registrationType === 'Manual' ? manualReason : '', playerId: input.playerId.trim(), transactionId: input.transactionId.trim(), externalOrderId, attachments, amount: input.amount, currency, operation: input.operation, createdAt: new Date().toISOString(), createdByUsername: actor.username, agentName, author: agentName }
           cases.push(record)
           fs.writeFileSync(payCasesFile, JSON.stringify(cases, null, 2))
           return sendJson(response, 201, record)
@@ -881,6 +1097,7 @@ function comunicadosApi() {
 
         try {
           const config = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+          const previousConfig = JSON.parse(JSON.stringify(config))
           const imported = []
           const failed = []
 
@@ -913,6 +1130,7 @@ function comunicadosApi() {
 
           limpiarCapturasSinReferencia(config)
           fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
+          recordWalletDocumentChanges(previousConfig, config, currentSessionUser(request))
           response.setHeader('Content-Type', 'application/json')
           response.end(JSON.stringify({ config, imported, failed }))
         } catch {
@@ -924,12 +1142,15 @@ function comunicadosApi() {
 
       server.middlewares.use('/api/documentos/importar-individual', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        const actor = currentSessionUser(request)
+        if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const chunks = []
           for await (const chunk of request) chunks.push(chunk)
           const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          if (!verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
           const storedConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+          const previousConfig = JSON.parse(JSON.stringify(storedConfig))
           const config = input.config && Array.isArray(input.config.categories) ? input.config : storedConfig
           const category = (config.categories || []).find((item) => item.target === input.categoryTarget)
           const title = String(input.title || '').trim().slice(0, 200)
@@ -957,6 +1178,7 @@ function comunicadosApi() {
           const document = { icon: '📄', title, url: sourceUrl, content, ...(input.originalHtmlUrl ? { originalHtmlUrl: input.originalHtmlUrl } : {}) }
           category.documents = [...(category.documents || []), document]
           fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
+          recordWalletDocumentChanges(previousConfig, config, actor)
           response.setHeader('Content-Type', 'application/json')
           response.end(JSON.stringify({ config, category: category.title, document }))
         } catch (error) {
@@ -989,7 +1211,8 @@ function comunicadosApi() {
         }
 
         if (request.method === 'POST') {
-          if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
+          const actor = currentSessionUser(request)
+          if (actor?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
           let body = ''
           request.on('data', (chunk) => {
             body += chunk
@@ -1001,7 +1224,9 @@ function comunicadosApi() {
                 throw new Error('Formato inválido')
               }
 
+              const previousCommunications = JSON.parse(fs.readFileSync(comunicadosFile, 'utf8'))
               fs.writeFileSync(comunicadosFile, JSON.stringify(comunicados, null, 2))
+              recordCommunicationChanges(previousCommunications, comunicados, actor)
               response.setHeader('Content-Type', 'application/json')
               response.end(JSON.stringify({ ok: true }))
             } catch {
@@ -1013,6 +1238,31 @@ function comunicadosApi() {
         }
 
         next()
+      })
+
+      server.middlewares.use('/api/notificaciones', async (request, response, next) => {
+        if (!['GET', 'POST'].includes(request.method)) return next()
+        const actor = currentSessionUser(request)
+        if (!actor || actor.role !== 'agente') return sendJson(response, 403, { error: 'Las notificaciones están disponibles para agentes.' })
+        const allowedProjects = new Set(actor.projects || [])
+        const notifications = readNotifications()
+        const visible = notifications.filter((item) => allowedProjects.has(item.project))
+        if (request.method === 'GET') {
+          const recent = visible.slice(-60).reverse().map((item) => ({ ...item, read: (item.readBy || []).includes(actor.username), readBy: undefined }))
+          return sendJson(response, 200, { notifications: recent, unreadCount: visible.filter((item) => !(item.readBy || []).includes(actor.username)).length })
+        }
+        try {
+          const input = await readRequestBody(request)
+          const selectedIds = input.markAll ? new Set(visible.map((item) => item.id)) : new Set(Array.isArray(input.ids) ? input.ids.filter((id) => typeof id === 'string') : [])
+          for (const item of notifications) {
+            if (!selectedIds.has(item.id) || !allowedProjects.has(item.project)) continue
+            const readBy = new Set(item.readBy || [])
+            readBy.add(actor.username)
+            item.readBy = [...readBy]
+          }
+          saveNotifications(notifications)
+          return sendJson(response, 200, { ok: true })
+        } catch { return sendJson(response, 400, { error: 'No se pudieron actualizar las notificaciones.' }) }
       })
 
       server.middlewares.use('/api/auth/session', (request, response, next) => {

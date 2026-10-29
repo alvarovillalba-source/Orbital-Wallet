@@ -1,6 +1,6 @@
 import "./App.css";
 import logo from "./assets/OrbitalWallet.webp";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { documentoAHtml } from "./documentContent";
 import CommunicationEditor from "./CommunicationEditor";
@@ -9,7 +9,10 @@ import PayOptionsPage from "./PayOptionsPage";
 import PayCaseRecordsPage from "./PayCaseRecordsPage";
 import PayCaseChangeHistoryPage from "./PayCaseChangeHistoryPage";
 import PayCasesPage from "./PayCasesPage";
+import OrbitalWalletSimulatorPage from "./OrbitalWalletSimulatorPage";
 import { useSharedPolling } from "./useSharedPolling";
+import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
+import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
 
 const AdminDocumentEditorPage = lazy(() => import("./DocumentRichEditor.jsx"));
 const AdminHtmlDocumentEditorPage = lazy(() => import("./HtmlDocumentEditor.jsx"));
@@ -311,6 +314,10 @@ const configuracionInicial = {
   logoUrl: "",
   backgroundColor: "",
   backgroundImage: "",
+  payLogoUrl: "",
+  payBackgroundColor: "",
+  payBackgroundImage: "",
+  mainLogoUrl: "",
   headerSubtitle: "Manual Interno de Atención y Procesos",
   communicationsTitle: "Comunicados",
   communicationsDescription: "Novedades y avisos importantes del equipo.",
@@ -351,12 +358,23 @@ function combinarConfiguracion(config) {
 }
 
 function getBrandStyles(content) {
+  const isPay = typeof window !== "undefined" && window.location.pathname.includes("pay");
+  const backgroundColor = isPay ? content.payBackgroundColor : content.backgroundColor;
+  const backgroundImage = isPay ? content.payBackgroundImage : content.backgroundImage;
   return {
-    "--page-background-color": content.backgroundColor || "#05050a",
-    "--page-background-image": content.backgroundImage
-      ? `url(${JSON.stringify(content.backgroundImage)})`
+    "--page-background-color": backgroundColor || "#05050a",
+    "--page-background-image": backgroundImage
+      ? `url(${JSON.stringify(backgroundImage)})`
       : "none",
   };
+}
+
+function getPayBrandContent(content) {
+  return { ...content, logoUrl: content.payLogoUrl || "", backgroundColor: content.payBackgroundColor || "", backgroundImage: content.payBackgroundImage || "" };
+}
+
+function getPayBrandStyles(content) {
+  return getBrandStyles(getPayBrandContent(content));
 }
 
 const documentosPorCategoria = {
@@ -398,19 +416,78 @@ const documentosPorCategoria = {
   },
 };
 
+function AgentNotificationsPanel({ username }) {
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const refresh = async () => {
+    try {
+      const response = await fetch("/api/notificaciones", { cache: "no-cache" });
+      if (!response.ok) throw new Error("No se pudieron cargar las notificaciones.");
+      const result = await response.json();
+      setNotifications(Array.isArray(result.notifications) ? result.notifications : []);
+      setUnreadCount(Number(result.unreadCount) || 0);
+      setError("");
+    } catch (requestError) { setError(requestError.message); }
+  };
+  useEffect(() => {
+    refresh();
+    const timer = window.setInterval(refresh, 20000);
+    return () => window.clearInterval(timer);
+  }, [username]);
+  const markRead = async (ids, markAll = false) => {
+    if (saving || (!markAll && !ids.length)) return;
+    setSaving(true);
+    try {
+      const response = await fetch("/api/notificaciones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, markAll }) });
+      if (!response.ok) throw new Error("No se pudieron actualizar las notificaciones.");
+      await refresh();
+    } catch (requestError) { setError(requestError.message); }
+    finally { setSaving(false); }
+  };
+  return <details className="header-notifications" onToggle={(event) => { if (event.currentTarget.open) refresh(); }}>
+    <summary aria-label={`Notificaciones${unreadCount ? `, ${unreadCount} sin leer` : ""}`} title="Notificaciones">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+      {unreadCount > 0 && <span className="header-notifications-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+    </summary>
+    <section className="header-notifications-panel" aria-label="Panel de notificaciones">
+      <header><div><strong>Notificaciones</strong><small>{unreadCount ? `${unreadCount} sin leer` : "Todo al día"}</small></div>{unreadCount > 0 && <button type="button" onClick={() => markRead([], true)} disabled={saving}>Marcar todas como leídas</button>}</header>
+      {error && <p className="header-notifications-error" role="alert">{error}</p>}
+      {!notifications.length && !error ? <p className="header-notifications-empty">Todavía no hay notificaciones.</p> : <div className="header-notifications-list">{notifications.map((item) => <article key={item.id} className={item.read ? "is-read" : "is-unread"}>
+        <a href={item.href || "#"}><strong>{item.title}</strong><p>{item.summary}</p><small>{item.author} · {item.createdAt ? new Date(item.createdAt).toLocaleString("es-PY", { dateStyle: "short", timeStyle: "short" }) : ""}</small></a>
+        {!item.read && <button type="button" onClick={() => markRead([item.id])} disabled={saving}>Marcar leída</button>}
+      </article>)}</div>}
+    </section>
+  </details>;
+}
+
 function Header({ content, username = "" }) {
   const activeUsername = username || leerSesionAdmin();
   const isAdministrator = Boolean(activeUsername) && leerRolSesionAdmin() === ADMIN_ROLE;
+  const isAgent = Boolean(activeUsername) && leerRolSesionAdmin() === AGENT_ROLE;
   const currentPath = window.location.pathname;
   const isAdminMode = currentPath === "/admin" || currentPath.startsWith("/admin/");
   const isModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
   const moduleHref = isAdminMode ? "/admin" : "/modulos";
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
+  const isPlatformModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
+  const configuredLogo = isPlatformModuleSelector ? content.mainLogoUrl : currentPath.includes("pay") ? content.payLogoUrl : content.logoUrl;
+  const activeLogo = configuredLogo || logo;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
+    window.dispatchEvent(new CustomEvent("orbital-theme-change", { detail: theme }));
   }, [theme]);
+
+  const toggleTheme = () => setTheme((currentTheme) => {
+    const nextTheme = currentTheme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = nextTheme;
+    localStorage.setItem(THEME_KEY, nextTheme);
+    window.dispatchEvent(new CustomEvent("orbital-theme-change", { detail: nextTheme }));
+    return nextTheme;
+  });
 
   useEffect(() => {
     if (!activeUsername) return undefined;
@@ -473,7 +550,7 @@ function Header({ content, username = "" }) {
   const themeControl = <button
     className="header-option-link"
     type="button"
-    onClick={() => setTheme((currentTheme) => currentTheme === "dark" ? "light" : "dark")}
+    onClick={toggleTheme}
   >
     <span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{theme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></> : <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />}</svg></span>
     {theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
@@ -494,13 +571,14 @@ function Header({ content, username = "" }) {
             <button className="header-option-link" type="button" onClick={cerrarSesion}><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m10-9h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg></span><span>Cerrar sesión</span></button>
           </div>
         </details>}
-        {!activeUsername && <button className="theme-toggle" type="button" title={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} onClick={() => setTheme((currentTheme) => currentTheme === "dark" ? "light" : "dark")}>
+        {isAgent && <AgentNotificationsPanel username={activeUsername} />}
+        {!activeUsername && <button className="theme-toggle" type="button" title={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} onClick={toggleTheme}>
           <svg aria-hidden="true" viewBox="0 0 24 24">{theme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></> : <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />}</svg>
           {theme === "dark" ? "Modo claro" : "Modo oscuro"}
         </button>}
       </div>
       <div className="hero-content">
-        <img src={content.logoUrl || logo} alt="Orbital Wallet" className={`logo-image${content.logoUrl ? "" : " logo-image-orbital"}`} />
+        <img src={activeLogo} alt={isPlatformModuleSelector ? "Plataforma Orbital" : currentPath.includes("pay") ? "Orbital Pay" : "Orbital Wallet"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
         <div>
           <p>{content.headerSubtitle}</p>
         </div>
@@ -800,7 +878,14 @@ function ModulePicker({ content, isAdmin = false }) {
   const projects = isAdmin ? ["wallet", "pay"] : proyectosUsuario();
   const walletHref = isAdmin ? "/admin/wallet" : "/";
   const payHref = isAdmin ? "/admin/pay" : "/orbital-pay";
-  return <div className="app" style={getBrandStyles(content)}>
+  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
+  useEffect(() => {
+    const syncTheme = (event) => setTheme(event.detail || localStorage.getItem(THEME_KEY) || "dark");
+    window.addEventListener("orbital-theme-change", syncTheme);
+    return () => window.removeEventListener("orbital-theme-change", syncTheme);
+  }, []);
+  const lightScreenStyle = theme === "light" ? { backgroundColor: "#f4f1ed", backgroundImage: "linear-gradient(145deg, #faf8f5 0%, #f0ede8 100%)", color: "#172b4d" } : {};
+  return <div className={`app${isAdmin ? " admin-home-module-picker" : ""}`} data-theme={theme} style={{ ...getBrandStyles(content), ...lightScreenStyle }}>
     <Header content={content} />
     <main className="module-picker">
       <div className="section-heading"><span className="pay-kicker">{isAdmin ? "CENTRO DE ADMINISTRACIÓN" : "PLATAFORMA ORBITAL"}</span><h1>{isAdmin ? "Elegí un módulo" : "¿A qué módulo querés ingresar?"}</h1><p>{isAdmin ? "Seleccioná el espacio que querés administrar." : "Elegí el espacio de trabajo que necesitás usar."}</p></div>
@@ -809,6 +894,7 @@ function ModulePicker({ content, isAdmin = false }) {
         {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol">₱</span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
         {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol">↗</span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
         {isAdmin && <a className="module-card studio-module" href="/admin/studio"><span className="module-symbol">✎</span><span className="module-tag">HERRAMIENTAS DE CONTENIDO</span><h2>Orbital Studio</h2><p>Importá archivos, organizá el contenido y prepará guías visuales para Wallet o Pay.</p><span className="module-cta">Abrir constructor <b>→</b></span></a>}
+        {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol">✦</span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá por separado el logo y la apariencia de Orbital Wallet y Orbital Pay.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
         {!projects.length && <p className="module-access-empty">Tu cuenta no tiene módulos habilitados. Contactá a un administrador.</p>}
       </div>
     </main>
@@ -820,8 +906,10 @@ function AdminModulePicker({ content }) {
 }
 
 function PayGuidesSection({ isAdmin }) {
+  const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const [guides, setGuides] = useState([]);
   const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState("");
   const refreshGuides = async () => {
     const response = await fetch("/api/pay/guias", { cache: "no-cache" });
     if (!response.ok) throw new Error("No se pudieron cargar las guías de Orbital Pay.");
@@ -831,58 +919,43 @@ function PayGuidesSection({ isAdmin }) {
   };
   useEffect(() => { refreshGuides().catch((cause) => setError(cause.message)); }, []);
   useSharedPolling(() => refreshGuides().catch((cause) => setError(cause.message)), true, 15000);
+  const deleteGuide = async (guide) => {
+    if (!window.confirm(`¿Eliminar la guía “${guide.title}”? Esta acción no se puede deshacer.`)) return;
+    const password = await requestPassword("Ingresá tu contraseña para confirmar la eliminación de esta guía.");
+    if (password === null) return;
+    setDeletingId(guide.id);
+    setError("");
+    try {
+      const response = await fetch("/api/pay/guias", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: guide.id, password }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo eliminar la guía.");
+      setGuides((current) => current.filter((item) => item.id !== guide.id));
+    } catch (cause) { setError(cause.message); }
+    finally { setDeletingId(""); }
+  };
   const guidePath = isAdmin ? "/admin/pay/guia" : "/orbital-pay/guia";
   return <section className="pay-guides" id="documentacion">
     <div className="pay-guides-heading"><span className="pay-kicker">DOCUMENTACIÓN Y PROCESOS</span><h2>Guías de Orbital Pay</h2><p>Consultá los procesos y materiales de referencia del equipo.</p>{isAdmin && <a className="pay-guide-create-link" href="/admin/pay/guia/nueva"><span aria-hidden="true">＋</span> Crear guía</a>}</div>
-    {error ? <p role="alert">{error}</p> : guides.length ? <div className="pay-guide-grid">{guides.map((guide) => <article className="pay-guide-card" key={guide.id}><a className="pay-guide-card-link" href={`${guidePath}/${encodeURIComponent(guide.id)}`}><span className="pay-guide-icon">📘</span><strong>{guide.title}</strong><small>{guide.description || "Abrir documentación y proceso"}</small><span className="pay-guide-open">Abrir guía →</span></a>{isAdmin && <div className="pay-guide-card-actions"><a href={`${guidePath}/${encodeURIComponent(guide.id)}/editar`}>Editar documento ↗</a></div>}</article>)}</div> : <p>Todavía no hay guías publicadas.</p>}
+    {error && <p role="alert">{error}</p>}{guides.length ? <div className="pay-guide-grid">{guides.map((guide) => <article className="pay-guide-card" key={guide.id}><a className="pay-guide-card-link" href={`${guidePath}/${encodeURIComponent(guide.id)}`}><span className="pay-guide-icon">📘</span><strong>{guide.title}</strong><small>{guide.description || "Abrir documentación y proceso"}</small><span className="pay-guide-open">Abrir guía →</span></a>{isAdmin && <div className="pay-guide-card-actions"><a href={`${guidePath}/${encodeURIComponent(guide.id)}/editar`}>Modificar e importar ↗</a><button type="button" onClick={() => deleteGuide(guide)} disabled={deletingId === guide.id}>{deletingId === guide.id ? "Eliminando…" : "Eliminar guía"}</button></div>}</article>)}</div> : !error && <p>Todavía no hay guías publicadas.</p>}{passwordDialog}
   </section>;
 }
 
-function CasinoReportsPanel({ casino, onSaved }) {
+function CasinoCasesPanel({ casino, cases, loading }) {
   const [open, setOpen] = useState(false);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [account, setAccount] = useState("");
-  const [movements, setMovements] = useState("");
-  const [approved, setApproved] = useState("");
-  const [noWithdrawal, setNoWithdrawal] = useState("");
-  const [notApproved, setNotApproved] = useState("");
-  const [ambiguous, setAmbiguous] = useState("");
-  const [analysis, setAnalysis] = useState("");
-  const [manualReply, setManualReply] = useState("");
-  const [file, setFile] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const reports = casino.reports || [];
-  const submit = async (event) => {
-    event.preventDefault(); setSaving(true); setError("");
-    try {
-      let attachment = null;
-      if (file) {
-        const upload = await fetch("/api/pay/documento", { method: "POST", headers: { "X-Casino-Id": String(casino.id), "X-File-Name": encodeURIComponent(file.name) }, body: file });
-        const result = await upload.json();
-        if (!upload.ok) throw new Error(result.error || "No se pudo importar el documento.");
-        attachment = result;
-      }
-      const response = await fetch("/api/pay/reportes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ casinoId: String(casino.id), title: file?.name || `Reporte ${date}`, date, account, counts: { movements, approved, noWithdrawal, notApproved, ambiguous }, analysis, manualReply, attachment }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No se pudo guardar el análisis.");
-      onSaved(result.casino);
-      setDate(new Date().toISOString().slice(0, 10)); setAccount(""); setMovements(""); setApproved(""); setNoWithdrawal(""); setNotApproved(""); setAmbiguous(""); setAnalysis(""); setManualReply(""); setFile(null);
-      event.target.reset();
-    } catch (cause) { setError(cause.message || "No se pudo guardar el reporte."); }
-    finally { setSaving(false); }
-  };
-  return <div className="casino-report-panel"><button className="casino-report-toggle" type="button" onClick={() => setOpen((current) => !current)}><span className="casino-report-toggle-main"><span className="casino-report-toggle-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6" /></svg></span><span>{open ? "Cerrar panel" : "Abrir panel interno"}</span></span><span className="casino-report-count">{reports.length} {reports.length === 1 ? "registro" : "registros"}<svg aria-hidden="true" viewBox="0 0 24 24"><path d={open ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg></span></button>{open && <div className="casino-report-content"><h3>Reportes y análisis · {casino.name}</h3><form className="casino-report-form" onSubmit={submit}>
-    <label>Fecha<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label><label>Cuenta<input value={account} onChange={(event) => setAccount(event.target.value)} placeholder="Cuenta o referencia" /></label>
-    <label>Movimientos<input type="number" min="0" value={movements} onChange={(event) => setMovements(event.target.value)} /></label><label>Aprobados<input type="number" min="0" value={approved} onChange={(event) => setApproved(event.target.value)} /></label><label>Sin retiro<input type="number" min="0" value={noWithdrawal} onChange={(event) => setNoWithdrawal(event.target.value)} /></label><label>No aprobados<input type="number" min="0" value={notApproved} onChange={(event) => setNotApproved(event.target.value)} /></label><label>Ambiguos<input type="number" min="0" value={ambiguous} onChange={(event) => setAmbiguous(event.target.value)} /></label>
-    <label className="casino-report-file">Importar documento<input type="file" accept=".xlsx,.xls,.csv,.pdf,.doc,.docx" onChange={(event) => setFile(event.target.files?.[0] || null)} /><small>Hasta 25 MB · XLSX, XLS, CSV, PDF, DOC o DOCX</small></label>
-    <label className="casino-report-wide">Análisis manual<textarea rows="4" value={analysis} onChange={(event) => setAnalysis(event.target.value)} placeholder="Análisis realizado por el equipo" /></label><label className="casino-report-wide">Respuesta del equipo<textarea rows="3" value={manualReply} onChange={(event) => setManualReply(event.target.value)} placeholder="Respuesta registrada" /></label>
-    {error && <p className="portal-message" role="alert">{error}</p>}<button className="casino-report-save" type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar registro"}</button>
-  </form><h3>Historial</h3>{reports.length ? <div className="casino-report-history">{[...reports].reverse().map((report) => <article key={report.id}><header><strong>{report.title || `Reporte ${report.date}`}</strong><time>{report.date}</time></header><p>Cuenta: {report.account || "—"} · Movimientos: {report.counts?.movements || "—"} · Aprobados: {report.counts?.approved || "—"} · Sin retiro: {report.counts?.noWithdrawal || "—"} · No aprobados: {report.counts?.notApproved || "—"} · Ambiguos: {report.counts?.ambiguous || "—"}</p>{report.analysis && <p><strong>Análisis:</strong> {report.analysis}</p>}{report.manualReply && <p><strong>Respuesta:</strong> {report.manualReply}</p>}{report.attachment && <a href={report.attachment.url} target="_blank" rel="noreferrer">Descargar {report.attachment.name}</a>}<small>Registrado por {report.author || "equipo"} · {report.createdAt ? new Date(report.createdAt).toLocaleString("es-PY") : ""}</small></article>)}</div> : <p>Aún no hay reportes para este casino.</p>}</div>}</div>;
+  const casinoCases = cases.filter((item) => String(item.casinoId || "") === String(casino.id) || (!item.casinoId && item.casino === casino.name));
+  return <div className="casino-cases-panel"><button className="casino-report-toggle" type="button" onClick={() => setOpen((current) => !current)}><span className="casino-report-toggle-main"><span className="casino-report-toggle-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg></span><span>{open ? "Ocultar casos" : "Ver casos guardados"}</span></span><span className="casino-report-count">{loading ? "Cargando…" : `${casinoCases.length} ${casinoCases.length === 1 ? "caso" : "casos"}`}<svg aria-hidden="true" viewBox="0 0 24 24"><path d={open ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg></span></button>{open && <div className="casino-report-content"><h3>Casos guardados · {casino.name}</h3>{loading ? <p>Cargando casos…</p> : casinoCases.length ? <div className="casino-saved-cases">{[...casinoCases].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map((item) => <article key={item.id}><header><strong>{item.operation} · {formatoMontoCaso(item.amount, item.currency)}</strong><time>{item.createdAt ? new Date(item.createdAt).toLocaleString("es-PY", { dateStyle: "short", timeStyle: "short" }) : ""}</time></header><p><span><b>ID de jugador:</b> {item.playerId || "—"}</span><span><b>Método:</b> {item.paymentMethod || "—"}</span><span><b>Tipo:</b> {item.registrationType || "Normal"}</span></p><small>Agente: {item.agentName || item.author || "Agente"}</small></article>)}</div> : <p>Aún no hay casos guardados para este casino.</p>}</div>}</div>;
+}
+
+function formatoMontoCaso(amount, currency) {
+  if (amount == null || !currency) return "—";
+  try { return new Intl.NumberFormat("es", { style: "currency", currency }).format(Number(amount)); }
+  catch { return `${amount} ${currency}`; }
 }
 
 function OrbitalPayPage({ content, comunicados = [] }) {
   const [casinos, setCasinos] = useState([]);
+  const [savedCases, setSavedCases] = useState([]);
+  const [casesLoading, setCasesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const isAdmin = window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
@@ -896,18 +969,26 @@ function OrbitalPayPage({ content, comunicados = [] }) {
   };
   useEffect(() => { refreshCasinos().catch((cause) => { setError(cause.message); setLoading(false); }); }, []);
   useSharedPolling(() => refreshCasinos().catch((cause) => setError(cause.message)), true, 12000);
-  const updateCasino = (updated) => setCasinos((items) => items.map((item) => String(item.id) === String(updated.id) ? updated : item));
+  const refreshCases = async () => {
+    const response = await fetch("/api/pay/casos", { cache: "no-cache" });
+    if (!response.ok) throw new Error("No se pudieron cargar los casos guardados.");
+    const items = await response.json();
+    setSavedCases(Array.isArray(items) ? items : []);
+    setCasesLoading(false);
+  };
+  useEffect(() => { refreshCases().catch((cause) => { setError(cause.message); setCasesLoading(false); }); }, []);
+  useSharedPolling(() => refreshCases().catch((cause) => setError(cause.message)), true, 12000);
   return <div className="app pay-app"><Header content={{ ...content, headerSubtitle: "Gestión de casinos · Orbital Pay" }} />
     <main className="pay-dashboard">
-      <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin/pay" : "/modulos"}><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>{isAdmin ? "Volver a administración de Pay" : "Volver al selector de módulos"}</span></a><span>ORBITAL PAY / CASINOS</span></nav>
+      <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin" : "/modulos"}><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ORBITAL PAY / CASINOS</span></nav>
       <PortalDirectory project="pay" />
       <section className="frequent faq-section pay-communications-section">
         <div className="section-heading"><h2>{content.communicationsTitle}</h2><p>{content.communicationsDescription}</p></div>
         <div className="communications-list">{comunicados[0] ? <CommunicationCard comunicado={comunicados[0]} /> : <div className="empty-section"><span>📢</span><p>No hay comunicados disponibles para Orbital Pay.</p></div>}{comunicados.length > 1 && <a className="category-link communication-action" href="/orbital-pay/comunicados/anteriores">Ver comunicados anteriores →</a>}</div>
       </section>
-      <div className="pay-heading pay-casino-heading"><div className="pay-casino-heading-copy"><span className="pay-kicker">CENTRO DE OPERACIONES</span><h1>Gestión de casinos</h1><p>Consultá los establecimientos y sus reportes internos.</p></div><div className="pay-casino-actions">{isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
+      <div className="pay-heading pay-casino-heading"><div className="pay-casino-heading-copy"><span className="pay-kicker">CENTRO DE OPERACIONES</span><h1>Gestión de casinos</h1><p>Consultá los establecimientos y los casos guardados para cada uno.</p></div><div className="pay-casino-actions">{isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
       {error && <p className="pay-notice" role="alert">{error}</p>}
-      <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoReportsPanel casino={casino} onSaved={updateCasino} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
+      <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoCasesPanel casino={casino} cases={savedCases} loading={casesLoading} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
       <PayGuidesSection isAdmin={isAdmin} />
     </main>
   </div>;
@@ -979,6 +1060,7 @@ function PasswordChangePage({ content, username }) {
 }
 
 function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, project = "wallet" }) {
+  const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const [sessionUsername, setSessionUsername] = useState(() => leerSesionAdmin());
   const [authenticated, setAuthenticated] = useState(() => Boolean(leerSesionAdmin()) && leerRolSesionAdmin() === ADMIN_ROLE);
   const [username, setUsername] = useState("");
@@ -1294,9 +1376,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const importDocuments = async (event) => {
     event.preventDefault();
     if (!documentImport.title.trim() || (!documentImport.url.trim() && !documentImport.file)) return;
+    const password = await requestPassword("Ingresá tu contraseña para confirmar la importación del documento.");
+    if (password === null) return;
     setImportingDocuments(true);
     try {
-      let source = { ...documentImport, title: documentImport.title.trim(), config: contentDraft };
+      let source = { ...documentImport, title: documentImport.title.trim(), config: contentDraft, password };
       if (documentImport.file) {
         if (!/^(text\/html|text\/plain)$/i.test(documentImport.file.type) && !/\.(html?|txt)$/i.test(documentImport.file.name)) throw new Error("Elegí un archivo HTML o TXT para importar.");
         source.content = await documentImport.file.text();
@@ -1318,29 +1402,6 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     } finally {
       setImportingDocuments(false);
     }
-  };
-
-  const handleLogoUpload = (event) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    if (!['image/png', 'image/jpeg'].includes(file.type)) {
-      window.alert('El logo debe estar en formato PNG o JPG.');
-      event.target.value = '';
-      return;
-    }
-
-    if (file.size > 2 * 1024 * 1024) {
-      window.alert('El logo no puede superar los 2 MB.');
-      event.target.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => updateContentField('logoUrl', reader.result);
-    reader.readAsDataURL(file);
   };
 
   const updateListItem = (list, index, field, value) => {
@@ -1468,6 +1529,13 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 <strong>Editar contenido</strong>
                 <small>Modificar textos, enlaces y categorías</small>
                 <span className="admin-menu-tile-link">Abrir editor <b>↗</b></span>
+              </a>
+              <a className="admin-menu-tile orbital-simulator-admin-tile" href="/admin/simulador-orbital-wallet-app">
+                <span className="admin-menu-tile-icon">▣</span>
+                <span className="admin-menu-tile-index">03</span>
+                <strong>Simulador Orbital Wallet App</strong>
+                <small>Vista de referencia para iOS y Android</small>
+                <span className="admin-menu-tile-link">Abrir simulador <b>↗</b></span>
               </a>
             </div>
           </section>
@@ -1610,7 +1678,6 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               <div className="admin-content-hub-intro"><span>EDITOR DEL SITIO</span><h3>¿Qué querés actualizar?</h3><p>Elegí un área para abrir sus opciones. Los cambios quedan listos para guardar desde cada pantalla.</p></div>
               <button className="admin-content-hub-card admin-content-hub-import" type="button" onClick={() => setActiveContentView("import")}><span className="admin-content-hub-icon">＋</span><span className="admin-content-hub-copy"><strong>Importar un documento</strong><small>Elegí archivo o URL, nombre y categoría de destino.</small></span><span className="admin-content-hub-meta">NUEVO DOCUMENTO</span><span className="admin-content-hub-arrow">→</span></button>
               <div className="admin-content-hub-grid">
-                <button className="admin-content-hub-card" type="button" onClick={() => setActiveContentView("identity")}><span className="admin-content-hub-icon">✦</span><span className="admin-content-hub-copy"><strong>Identidad visual</strong><small>Logo, colores e imagen de fondo</small></span><span className="admin-content-hub-meta">4 opciones</span><span className="admin-content-hub-arrow">→</span></button>
                 <button className="admin-content-hub-card" type="button" onClick={() => setActiveContentView("texts")}><span className="admin-content-hub-icon">Aa</span><span className="admin-content-hub-copy"><strong>Textos principales</strong><small>Títulos y descripciones del sitio</small></span><span className="admin-content-hub-meta">13 campos</span><span className="admin-content-hub-arrow">→</span></button>
                 <button className="admin-content-hub-card" type="button" onClick={() => setActiveContentView("links")}><span className="admin-content-hub-icon">↗</span><span className="admin-content-hub-copy"><strong>Enlaces y preguntas</strong><small>Direcciones y contenido de preguntas frecuentes</small></span><span className="admin-content-hub-meta">3 opciones</span><span className="admin-content-hub-arrow">→</span></button>
                 <button className="admin-content-hub-card" type="button" onClick={() => setActiveContentView("categories")}><span className="admin-content-hub-icon">▤</span><span className="admin-content-hub-copy"><strong>Categorías y documentos</strong><small>Guías, textos, capturas e imágenes</small></span><span className="admin-content-hub-meta">{contentDraft.categories.length} categorías</span><span className="admin-content-hub-arrow">→</span></button>
@@ -1625,37 +1692,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               <label>O elegir archivo<input type="file" accept=".html,.htm,.txt,text/html,text/plain" onChange={(event) => setDocumentImport((state) => ({ ...state, file: event.target.files?.[0] || null, url: "" }))} /><small>{documentImport.file?.name || "HTML o TXT · máximo 50 MB"}</small></label>
               <button className="editor-import-button" type="button" disabled={importingDocuments || (!documentImport.url.trim() && !documentImport.file) || !documentImport.title.trim()} onClick={importDocuments}>{importingDocuments ? "Importando…" : "Importar y guardar documento"}</button>
             </div>}
-            {activeContentView !== "home" && activeContentView !== "import" && <div className="admin-content-screen-title"><span>{({ identity: "IDENTIDAD VISUAL", texts: "CONTENIDO DEL SITIO", links: "ENLACES Y AYUDA", categories: "BIBLIOTECA DE CONTENIDO", processes: "ACCESOS DESTACADOS" })[activeContentView]}</span><h3>{({ identity: "Identidad visual", texts: "Textos principales", links: "Enlaces y preguntas frecuentes", categories: "Categorías y documentos", processes: "Procesos más utilizados" })[activeContentView]}</h3><p>Actualizá estas opciones y guardá para aplicar los cambios al sitio.</p></div>}
+            {activeContentView !== "home" && activeContentView !== "import" && <div className="admin-content-screen-title"><span>{({ texts: "CONTENIDO DEL SITIO", links: "ENLACES Y AYUDA", categories: "BIBLIOTECA DE CONTENIDO", processes: "ACCESOS DESTACADOS" })[activeContentView]}</span><h3>{({ texts: "Textos principales", links: "Enlaces y preguntas frecuentes", categories: "Categorías y documentos", processes: "Procesos más utilizados" })[activeContentView]}</h3><p>Actualizá estas opciones y guardá para aplicar los cambios al sitio.</p></div>}
             {activeContentView !== "import" && <div className="admin-editor-savebar">
               <span>{activeContentView === "home" ? "Guardá para publicar los cambios en el sitio." : "Los cambios se publicarán en todo el sitio."}</span>
               <button type="submit">{activeContentView === "home" ? "Guardar cambios" : "Guardar esta sección"}</button>
             </div>}
-            {activeContentView === "identity" && <details open className="admin-editor-section">
-              <summary><span><strong>Identidad visual</strong><small>Logo, colores e imagen de fondo</small></span><span className="admin-editor-section-count">4 opciones</span></summary>
-              <div className="admin-editor-section-body">
-              <label>
-                URL del logo
-                <input type="url" placeholder="Dejar logo predeterminado" value={contentDraft.logoUrl || ""} onChange={(event) => updateContentField("logoUrl", event.target.value)} />
-              </label>
-              <label>
-                Subir logo desde la PC
-                <input type="file" accept="image/png,image/jpeg" onChange={handleLogoUpload} />
-                <small className="editor-field-help">Formatos permitidos: PNG o JPG. Máximo 2 MB.</small>
-              </label>
-              <label>
-                Color de fondo
-                <input type="color" value={contentDraft.backgroundColor || "#080808"} onChange={(event) => updateContentField("backgroundColor", event.target.value)} />
-              </label>
-              <label>
-                URL de imagen de fondo
-                <input type="url" placeholder="Opcional" value={contentDraft.backgroundImage || ""} onChange={(event) => updateContentField("backgroundImage", event.target.value)} />
-              </label>
-              <button className="editor-reset-button" type="button" onClick={() => setContentDraft((draft) => ({ ...draft, logoUrl: "", backgroundColor: "", backgroundImage: "" }))}>
-                Restaurar logo y fondo predeterminados
-              </button>
-              </div>
-            </details>}
-
             {activeContentView === "texts" && <details open className="admin-editor-section">
               <summary><span><strong>Textos principales</strong><small>Títulos y descripciones de cada sección</small></span><span className="admin-editor-section-count">13 campos</span></summary>
               <div className="admin-editor-section-body admin-editor-field-grid">
@@ -1785,8 +1826,51 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
           </form>
         </section>}
       </main>
+      {passwordDialog}
     </div>
   );
+}
+
+function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
+  const isPay = project === "pay";
+  const isMain = project === "main";
+  const fields = isPay ? { logo: "payLogoUrl", color: "payBackgroundColor", image: "payBackgroundImage" } : isMain ? { logo: "mainLogoUrl" } : { logo: "logoUrl", color: "backgroundColor", image: "backgroundImage" };
+  const brandName = isPay ? "Orbital Pay" : isMain ? "Pantalla principal" : "Orbital Wallet";
+  const [draft, setDraft] = useState({ [fields.logo]: content[fields.logo] || "", ...(fields.color ? { [fields.color]: content[fields.color] || "#05050a", [fields.image]: content[fields.image] || "" } : {}) });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [logoError, setLogoError] = useState("");
+  const uploadLogo = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!["image/png", "image/jpeg"].includes(file.type) || file.size > 2 * 1024 * 1024) { setLogoError("Elegí un archivo PNG o JPG de hasta 2 MB."); event.target.value = ""; return; }
+    const reader = new FileReader();
+    reader.onload = () => { setDraft((current) => ({ ...current, [fields.logo]: String(reader.result || "") })); setLogoError(""); };
+    reader.readAsDataURL(file);
+  };
+  const save = async (event) => {
+    event.preventDefault(); setSaving(true); setNotice("");
+    try { await onSaveContent({ ...content, ...draft }); setNotice(`Identidad visual de ${brandName} guardada.`); }
+    catch (error) { setNotice(error.message || "No se pudo guardar la identidad visual."); }
+    finally { setSaving(false); }
+  };
+  const currentLogo = draft[fields.logo] || "";
+  return <div className="app" style={getBrandStyles({ ...content, ...draft })}><Header content={{ ...content, ...draft, logoUrl: currentLogo, headerSubtitle: `Identidad visual · ${brandName}` }} admin />
+    <main className="admin-page"><NavigationLinks admin backHref={isPay ? "/admin/pay" : "/admin"} /><section className="admin-form admin-content-form">
+      <div className="admin-section-title"><div><h2>Identidad visual · {brandName}</h2><p>{isMain ? "Configurá el logo que aparece en el selector principal de módulos." : `Configurá logo, colores e imagen de fondo exclusivos de ${brandName}.`}</p></div></div>
+      <form className="visual-content-editor" onSubmit={save}>
+        <div className="admin-content-screen-head"><button type="button" onClick={() => { window.location.href = isPay ? "/admin/pay" : "/admin"; }}>← Volver a administración</button><span className="admin-identity-switches"><a className="admin-identity-switch" href="/admin/identidad-visual">Wallet</a><a className="admin-identity-switch" href="/admin/identidad-visual/pay">Pay</a><a className="admin-identity-switch" href="/admin/identidad-visual/principal">Pantalla principal</a></span></div>
+        <div className="admin-content-screen-title"><span>IDENTIDAD VISUAL · {brandName.toUpperCase()}</span><h3>Identidad visual · {brandName}</h3><p>Actualizá estas opciones y guardá para aplicar los cambios a {brandName}.</p></div>
+        <div className="admin-editor-savebar"><span>Los cambios se aplicarán únicamente en {brandName}.</span><button type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar esta sección"}</button></div>
+        <details open className="admin-editor-section"><summary><span><strong>{isMain ? "Logo de pantalla principal" : "Identidad visual"}</strong><small>{isMain ? "Logo del selector principal de módulos" : "Logo, colores e imagen de fondo"}</small></span><span className="admin-editor-section-count">{isMain ? "2 opciones" : "4 opciones"}</span></summary><div className="admin-editor-section-body">
+          <label>URL del logo<input type="url" placeholder="Dejar logo predeterminado" value={currentLogo.startsWith("data:") ? "" : currentLogo} onChange={(event) => setDraft((current) => ({ ...current, [fields.logo]: event.target.value }))} /></label>
+          <label>Subir logo desde la PC<input type="file" accept="image/png,image/jpeg" onChange={uploadLogo} /><small className="editor-field-help">Formatos permitidos: PNG o JPG. Máximo 2 MB.{currentLogo.startsWith("data:") ? " Logo cargado desde archivo." : ""}</small>{logoError && <small role="alert">{logoError}</small>}</label>
+          {!isMain && <><label>Color de fondo<input type="color" value={draft[fields.color] || "#05050a"} onChange={(event) => setDraft((current) => ({ ...current, [fields.color]: event.target.value }))} /></label>
+          <label>URL de imagen de fondo<input type="url" placeholder="Opcional" value={draft[fields.image] || ""} onChange={(event) => setDraft((current) => ({ ...current, [fields.image]: event.target.value }))} /></label></>}
+          <button className="editor-reset-button" type="button" onClick={() => { setDraft({ [fields.logo]: "", ...(fields.color ? { [fields.color]: "#05050a", [fields.image]: "" } : {}) }); setLogoError(""); }}>Restaurar {isMain ? "logo predeterminado" : "logo y fondo predeterminados"}</button>
+        </div></details>{notice && <p className="pay-notice" role="status">{notice}</p>}
+      </form>
+    </section></main></div>;
 }
 
 function AdminAccessRedirect({ target = "/" }) {
@@ -1798,6 +1882,7 @@ function AdminAccessRedirect({ target = "/" }) {
 }
 
 function App() {
+  useEffect(() => installAdminMutationConfirmation(), []);
   const [consultas, setConsultas] = useState(() => leerConsultas());
   const [comunicados, setComunicados] = useState(() => leerComunicados());
   const [content, setContent] = useState(() => combinarConfiguracion(configuracionInicial));
@@ -1805,7 +1890,7 @@ function App() {
   const ruta = window.location.pathname.replace(/^\//, "");
   const categoriaActiva = documentosPorCategoria[ruta];
   const adminSection = ruta.startsWith("admin/") ? ruta.replace("admin/", "") : "";
-  const adminContentRevision = content.categories.map((category) => (
+  const adminContentRevision = `${content.payLogoUrl || ""}:${content.payBackgroundColor || ""}:${content.payBackgroundImage || ""}:${content.mainLogoUrl || ""}:` + content.categories.map((category) => (
     `${category.target}:${category.title}:${category.description}:${category.documents?.map((document) => `${document.title}:${document.content?.length || 0}`).join(",")}`
   )).join("|") + `:${content.faqContent?.length || 0}`;
   const usuarioSesion = leerSesionAdmin();
@@ -1979,6 +2064,12 @@ function App() {
     return <AdminPage key={adminContentRevision} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
+  if (ruta === "admin/simulador-orbital-wallet-app") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <OrbitalWalletSimulatorPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
+  }
+
   if (["nuevo", "historial", "password", "contenido", "portales"].includes(adminSection)) {
     if (leerSesionAdmin() && leerRolSesionAdmin() !== ADMIN_ROLE) {
       return <AdminAccessRedirect />;
@@ -2036,7 +2127,31 @@ function App() {
     return <PayGuidePage guideId={decodeURIComponent(guideId || "")} edit={action === "editar"} isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
+  if (ruta === "admin/identidad-visual") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="wallet" />;
+  }
+
+  if (ruta === "admin/identidad-visual/principal") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="main" />;
+  }
+
+  if (ruta === "admin/identidad-visual/pay") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} />;
+  }
+
   if (ruta === "admin/pay") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <OrbitalPayPage content={content} comunicados={comunicadosPay} />;
+  }
+
+  if (ruta === "admin/pay/opciones") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     return <PayOptionsPage content={content} getBrandStyles={getBrandStyles} Header={Header} />;
@@ -2061,6 +2176,7 @@ function App() {
   }
 
   if (ruta === "modulos") return <ModulePicker content={content} />;
+  if (ruta === "simulador-orbital-wallet-app") return <OrbitalWalletSimulatorPage content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   if (ruta === "orbital-pay") return <OrbitalPayPage content={content} comunicados={comunicadosPay} />;
   if (ruta === "orbital-pay/comunicados") return <CommunicationsPage comunicados={comunicadosPay} content={content} project="pay" />;
   if (ruta === "orbital-pay/comunicados/anteriores") return <CommunicationsPage comunicados={comunicadosPay} content={content} previousOnly project="pay" />;
@@ -2133,6 +2249,10 @@ function App() {
           <h2>{content.introTitle}</h2>
           <p>{content.introDescription}</p>
         </section>
+
+        <a className="orbital-simulator-entry" href="/simulador-orbital-wallet-app">
+          <span className="orbital-simulator-entry-icon">▣</span><span><small>EXPLORÁ LA APLICACIÓN</small><strong>Simulador Orbital Wallet App</strong><em>Vista interactiva de referencia para iOS y Android</em></span><b>↗</b>
+        </a>
 
         <section className="categories">
           {content.categories.map((categoria) => (

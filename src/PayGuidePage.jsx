@@ -10,6 +10,7 @@ import DOMPurify from "dompurify";
 import { documentoAHtml } from "./documentContent";
 import { DocumentFormattingToolbar } from "./DocumentRichEditor";
 import { useSharedPolling } from "./useSharedPolling";
+import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 
 function ImportedHtmlPreview({ html, title }) {
   const frameRef = useRef(null);
@@ -121,6 +122,7 @@ function mergeTopicsIntoHtmlDocument(template, content) {
 }
 
 export default function PayGuidePage({ guideId, edit, create = false, isAdmin, content, getBrandStyles, Header }) {
+  const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const [guide, setGuide] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -173,6 +175,8 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
   const save = async (event) => {
     event.preventDefault();
     if (!isAdmin || !guide || !editor) return;
+    const password = await requestPassword("Ingresá tu contraseña para confirmar y guardar la guía.");
+    if (password === null) return;
     setSaving(true); setStatus("");
     try {
       const response = await fetch("/api/pay/guias", { cache: "no-cache" });
@@ -184,7 +188,7 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
         savedGuide.htmlDocument = mergeTopicsIntoHtmlDocument(htmlTemplate, savedGuide.content);
       }
       const updated = create ? [...guides.filter((item) => item.id !== guide.id), savedGuide] : guides.map((item) => item.id === guide.id ? savedGuide : item);
-      const result = await fetch("/api/pay/guias", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updated) });
+      const result = await fetch("/api/pay/guias", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guides: updated, password }) });
       if (!result.ok) throw new Error((await result.json()).error || "No se pudo guardar el documento.");
       setGuide(savedGuide);
       setStatus(create ? "Guía creada y publicada para todo el equipo." : "Documento guardado.");
@@ -193,12 +197,12 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
     finally { setSaving(false); }
   };
 
-  const importUrl = async () => {
+  const importUrl = async (password) => {
     const url = importUrlValue.trim();
-    if (!url || !isAdmin) return;
+    if (!url || !isAdmin || !password) return;
     setSaving(true); setStatus("Importando documento desde la URL…");
     try {
-      const response = await fetch("/api/pay/guia-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const response = await fetch("/api/pay/guia-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, password }) });
       const imported = await response.json();
       if (!response.ok) throw new Error(imported.error || "No se pudo importar la URL.");
       setGuide((current) => ({ ...current, title: imported.title || current.title, kind: imported.kind || current.kind, description: imported.description || current.description, steps: imported.steps || [], sourceUrl: imported.sourceUrl || url, htmlDocument: imported.htmlDocument || "" }));
@@ -208,12 +212,11 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
     finally { setSaving(false); }
   };
 
-  const importFile = async (event) => {
-    const file = event.target.files?.[0];
+  const importFile = async (file, password) => {
     if (!file || !isAdmin) return;
     setSaving(true); setStatus("Importando archivo…");
     try {
-      const response = await fetch("/api/pay/guia-archivo", { method: "POST", headers: { "X-File-Name": encodeURIComponent(file.name) }, body: file });
+      const response = await fetch("/api/pay/guia-archivo", { method: "POST", headers: { "X-File-Name": encodeURIComponent(file.name), "X-Admin-Password": encodeURIComponent(password) }, body: file });
       const attachment = await response.json();
       if (!response.ok) throw new Error(attachment.error || "No se pudo importar el archivo.");
       const extension = file.name.split(".").pop()?.toLowerCase();
@@ -228,13 +231,27 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
         setStatus("Archivo adjuntado. Podés completar el contenido editable de la guía antes de guardarla.");
       }
     } catch (error) { setStatus(error.message); }
-    finally { setSaving(false); event.target.value = ""; }
+    finally { setSaving(false); }
+  };
+
+  const confirmImportUrl = async () => {
+    const password = await requestPassword("Ingresá tu contraseña para confirmar la importación.");
+    if (password === null) return;
+    importUrl(password);
+  };
+  const confirmImportFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const password = await requestPassword("Ingresá tu contraseña para confirmar la importación.");
+    if (password === null) return;
+    importFile(file, password);
   };
 
   const guideBase = isAdmin ? "/admin/pay/guia" : "/orbital-pay/guia";
   const walletHtmlDocument = guide && findWalletHtmlDocument(content, guide.title);
   const fullHtmlDocument = guide?.htmlDocument || walletHtmlDocument;
-  const backHref = isAdmin ? "/admin/pay/reportes#documentacion" : "/orbital-pay#documentacion";
+  const backHref = isAdmin ? "/admin/pay#documentacion" : "/orbital-pay#documentacion";
   return <div className="app" style={getBrandStyles(content)}>
     <Header content={content} />
     <main className="pay-guide-page">
@@ -244,7 +261,7 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
           <div className="pay-guide-page-heading"><span className="pay-kicker">{guide.kind}</span><h1>{create ? "Crear guía" : `Editar ${guide.title}`}</h1><p>Aplicá formato, tipografías, colores e imágenes al documento integrado.</p><button type="submit" disabled={saving}>{saving ? "Guardando…" : create ? "Crear y publicar guía" : "Guardar documento"}</button></div>
           <label className="pay-guide-editor-title">Título<input value={guide.title} onChange={(event) => setGuide((current) => ({ ...current, title: event.target.value }))} required /></label>
           <div className="pay-guide-metadata-grid"><label>Tipo de documento<select value={guide.kind} onChange={(event) => setGuide((current) => ({ ...current, kind: event.target.value }))}>{["Documentación", "Manual", "Procedimiento", "Proceso", "Política", "Plantilla"].map((kind) => <option key={kind}>{kind}</option>)}</select></label><label>Descripción<textarea rows="2" maxLength="5000" value={guide.description} onChange={(event) => setGuide((current) => ({ ...current, description: event.target.value }))} placeholder="Resumen breve para mostrar en el listado de guías" /></label></div>
-          {create && <section className="pay-guide-import-panel"><div><strong>Importar documento</strong><p>Traé contenido desde una página pública o adjuntá un archivo. Los archivos de texto y HTML se cargan también en el editor.</p></div><div className="pay-guide-import-url"><label>URL del documento<input name="guide-url" type="url" value={importUrlValue} onChange={(event) => setImportUrlValue(event.target.value)} placeholder="https://…" /></label><button type="button" onClick={importUrl} disabled={saving}>Importar URL</button></div><label className="pay-guide-import-file">O seleccionar archivo<input type="file" accept=".pdf,.doc,.docx,.txt,.md,.html,.htm" onChange={importFile} disabled={saving} /><small>PDF, Word, TXT, Markdown o HTML · máximo 20 MB</small></label></section>}
+          {isAdmin && <section className="pay-guide-import-panel"><div><strong>Importar documento</strong><p>Traé contenido desde una página pública o adjuntá un archivo. Los archivos de texto y HTML se cargan también en el editor.</p></div><div className="pay-guide-import-url"><label>URL del documento<input name="guide-url" type="url" value={importUrlValue} onChange={(event) => setImportUrlValue(event.target.value)} placeholder="https://…" /></label><button type="button" onClick={confirmImportUrl} disabled={saving}>Importar URL</button></div><label className="pay-guide-import-file">O seleccionar archivo<input type="file" accept=".pdf,.doc,.docx,.txt,.md,.html,.htm" onChange={confirmImportFile} disabled={saving} /><small>PDF, Word, TXT, Markdown o HTML · máximo 20 MB</small></label></section>}
           <div className="pay-guide-editor-label">Contenido del documento</div>
           <DocumentFormattingToolbar editor={editor} applyFontToAllWhenSelectionEmpty />
           <div className="pay-guide-editor-surface"><EditorContent editor={editor} /></div>
@@ -264,5 +281,6 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
         </article>
       )}
     </main>
+    {passwordDialog}
   </div>;
 }
