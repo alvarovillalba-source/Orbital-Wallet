@@ -514,7 +514,8 @@ function Header({ content, username = "" }) {
           localStorage.setItem(ADMIN_SESSION_ROLE_KEY, user.role);
           if (roleChanged || projectsChanged) {
             const requiresPay = window.location.pathname.startsWith("/orbital-pay");
-            const requiredProject = requiresPay ? "pay" : "wallet";
+            const portalMatch = window.location.pathname.match(/^\/(?:admin\/)?portal\/([^/]+)/);
+            const requiredProject = portalMatch ? decodeURIComponent(portalMatch[1]) : requiresPay ? "pay" : "wallet";
             if (user.role !== ADMIN_ROLE && !user.projects?.includes(requiredProject) && window.location.pathname !== "/modulos") {
               window.location.replace("/modulos");
             } else if (window.location.pathname === "/modulos" || window.location.pathname === "/admin") {
@@ -560,7 +561,7 @@ function Header({ content, username = "" }) {
         {isAgent && <AgentNotificationsPanel username={activeUsername} />}
       </div>
       <div className="hero-content">
-        <img src={activeLogo} alt={isPlatformModuleSelector ? "Plataforma Orbital" : currentPath.includes("pay") ? "Orbital Pay" : "Orbital Wallet"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
+        <img src={activeLogo} alt={currentPath.startsWith("/portal/") ? "Orbital Solutions" : isPlatformModuleSelector ? "Plataforma Orbital" : currentPath.includes("pay") ? "Orbital Pay" : "Orbital Wallet"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
         <div>
           <p>{content.headerSubtitle}</p>
         </div>
@@ -857,6 +858,26 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
 }
 
 function ModulePicker({ content, isAdmin = false }) {
+  const [customPortals, setCustomPortals] = useState([]);
+  const [showPortalForm, setShowPortalForm] = useState(false);
+  const [portalName, setPortalName] = useState("");
+  const [portalDescription, setPortalDescription] = useState("");
+  const [portalError, setPortalError] = useState("");
+  const [savingPortal, setSavingPortal] = useState(false);
+  useEffect(() => {
+    fetch("/api/modulos", { cache: "no-cache" }).then((response) => response.ok ? response.json() : []).then((items) => setCustomPortals(Array.isArray(items) ? items : [])).catch(() => setPortalError("No se pudieron cargar los portales creados."));
+  }, [isAdmin]);
+  const createPortal = async (event) => {
+    event.preventDefault();
+    setSavingPortal(true); setPortalError("");
+    try {
+      const response = await fetch("/api/modulos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([...customPortals, { id: crypto.randomUUID(), name: portalName.trim(), description: portalDescription.trim() }]) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo crear el portal.");
+      setCustomPortals(result.modules || []); setPortalName(""); setPortalDescription(""); setShowPortalForm(false);
+    } catch (error) { setPortalError(error.message || "No se pudo crear el portal."); }
+    finally { setSavingPortal(false); }
+  };
   const projects = isAdmin ? ["wallet", "pay"] : proyectosUsuario();
   const walletHref = isAdmin ? "/admin/wallet" : "/";
   const payHref = isAdmin ? "/admin/pay" : "/orbital-pay";
@@ -865,12 +886,14 @@ function ModulePicker({ content, isAdmin = false }) {
     <main className="module-picker">
       <div className="section-heading"><span className="pay-kicker">{isAdmin ? "CENTRO DE ADMINISTRACIÓN" : "PLATAFORMA ORBITAL"}</span><h1>{isAdmin ? "Elegí un módulo" : "¿A qué módulo querés ingresar?"}</h1><p>{isAdmin ? "Seleccioná el espacio que querés administrar." : "Elegí el espacio de trabajo que necesitás usar."}</p></div>
       <div className={`module-grid${isAdmin ? " admin-home-module-grid" : ""}`}>
-        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol">◉</span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
-        {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol">₱</span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
-        {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol">↗</span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
-        {isAdmin && <a className="module-card studio-module" href="/admin/studio"><span className="module-symbol">✎</span><span className="module-tag">HERRAMIENTAS DE CONTENIDO</span><h2>Orbital Studio</h2><p>Importá archivos, organizá el contenido y prepará guías visuales para Wallet o Pay.</p><span className="module-cta">Abrir constructor <b>→</b></span></a>}
-        {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol">✦</span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá por separado el logo y la apariencia de Orbital Wallet y Orbital Pay.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
-        {isAdmin && <a className="module-card users-module" href="/admin/usuarios"><span className="module-symbol">♙</span><span className="module-tag">CUENTAS Y PERMISOS</span><h2>Usuarios y acceso</h2><p>Creá usuarios, asigná módulos y administrá contraseñas, roles y estado de acceso.</p><span className="module-cta">Administrar usuarios <b>→</b></span></a>}
+        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" /><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-32 12 12)" /></svg></span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
+        {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3" /><path d="M3.5 10h17M7 14h4" /></svg></span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
+        {customPortals.filter((portal) => isAdmin || projects.includes(portal.id)).map((portal) => <a className="module-card custom-portal-module" href={`/portal/${encodeURIComponent(portal.id)}`} key={portal.id}><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h4l2 2h5A2.5 2.5 0 0 1 20 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" /><path d="M4.5 10h15" /></svg></span><span className="module-tag">PORTAL DE TRABAJO</span><h2>{portal.name}</h2><p>{portal.description || "Espacio de trabajo para organizar contenido, avisos y accesos."}</p><span className="module-cta">{isAdmin ? "Administrar portal" : "Ingresar al portal"} <b>→</b></span></a>)}
+        {isAdmin && <section className="module-card create-portal-card"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span><span className="module-tag">NUEVO ESPACIO</span><h2>Crear un portal</h2><p>Agregá un módulo de trabajo con una estructura inicial como Wallet y Pay.</p>{!showPortalForm ? <button type="button" className="module-cta create-portal-trigger" onClick={() => setShowPortalForm(true)}>Crear portal <b>→</b></button> : <form className="create-portal-form" onSubmit={createPortal}><label>Nombre del portal<input value={portalName} onChange={(event) => setPortalName(event.target.value)} maxLength="80" placeholder="Ej. Orbital Soporte" required /></label><label>Descripción<input value={portalDescription} onChange={(event) => setPortalDescription(event.target.value)} maxLength="240" placeholder="¿Para qué se usará este espacio?" /></label><div><button type="submit" disabled={savingPortal}>{savingPortal ? "Creando…" : "Crear portal"}</button><button type="button" className="create-portal-cancel" onClick={() => { setShowPortalForm(false); setPortalError(""); }}>Cancelar</button></div></form>}{portalError && <p className="create-portal-error" role="alert">{portalError}</p>}</section>}
+        {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></svg></span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
+        {isAdmin && <a className="module-card studio-module" href="/admin/studio"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4z" /><path d="m14.8 5.7 3.5 3.5M4 20.8 8.2 20" /></svg></span><span className="module-tag">HERRAMIENTAS DE CONTENIDO</span><h2>Orbital Studio</h2><p>Importá archivos, organizá el contenido y prepará guías visuales para Wallet o Pay.</p><span className="module-cta">Abrir constructor <b>→</b></span></a>}
+        {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg></span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá por separado el logo y la apariencia de Orbital Wallet y Orbital Pay.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
+        {isAdmin && <a className="module-card users-module" href="/admin/usuarios"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5" /><path d="M18.5 5.5v4m-2-2h4" /></svg></span><span className="module-tag">CUENTAS Y PERMISOS</span><h2>Usuarios y acceso</h2><p>Creá usuarios, asigná módulos y administrá contraseñas, roles y estado de acceso.</p><span className="module-cta">Administrar usuarios <b>→</b></span></a>}
         {!projects.length && <p className="module-access-empty">Tu cuenta no tiene módulos habilitados. Contactá a un administrador.</p>}
       </div>
     </main>
@@ -879,6 +902,88 @@ function ModulePicker({ content, isAdmin = false }) {
 
 function AdminModulePicker({ content }) {
   return <ModulePicker content={{ ...content, headerSubtitle: "Administración · Plataforma Orbital" }} isAdmin />;
+}
+
+function portalBaseContent(content, portal) {
+  return {
+    title: portal.name,
+    description: portal.description || "Organizá la información y los procesos de este equipo.",
+    categories: (content.categories || []).map((category) => ({
+      id: category.target || crypto.randomUUID(),
+      title: category.title,
+      description: category.description || "",
+      documents: (category.documents || []).map((document) => ({ ...document, id: crypto.randomUUID(), title: document.title || "Documento", url: document.url || "", content: document.content || "" })),
+    })),
+  };
+}
+
+function CustomPortalPage({ content, portalId }) {
+  const isAdmin = leerRolSesionAdmin() === ADMIN_ROLE;
+  const [portal, setPortal] = useState(null);
+  const [activeView, setActiveView] = useState("inicio");
+  const [messageDraft, setMessageDraft] = useState("");
+  const [linkDraft, setLinkDraft] = useState({ name: "", description: "", url: "" });
+  const [documentDrafts, setDocumentDrafts] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const loadPortal = async () => {
+    const response = await fetch(`/api/modulo?id=${encodeURIComponent(portalId)}`, { cache: "no-cache" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "No se pudo cargar el portal.");
+    setPortal({ ...result, brand: result.brand || { backgroundColor: "#05050a", backgroundImage: "" }, content: result.content || portalBaseContent(content, result), communications: result.communications || [], links: result.links || [] });
+  };
+  useEffect(() => { loadPortal().catch((cause) => setError(cause.message)); }, [portalId]);
+
+  const savePortal = async (next = portal) => {
+    if (!isAdmin || !next) return;
+    setSaving(true); setNotice(""); setError("");
+    try {
+      const response = await fetch(`/api/modulo?id=${encodeURIComponent(portalId)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo guardar la configuración.");
+      setPortal(result); setNotice("Cambios guardados para todos los usuarios del portal.");
+    } catch (cause) { setError(cause.message || "No se pudo guardar la configuración."); }
+    finally { setSaving(false); }
+  };
+  const updateContent = (patch) => setPortal((current) => ({ ...current, ...(patch.title !== undefined ? { name: patch.title, content: { ...current.content, title: patch.title } } : {}), ...(patch.description !== undefined ? { description: patch.description, content: { ...current.content, description: patch.description } } : {}), content: { ...current.content, ...patch } }));
+  const updateCategory = (categoryId, patch) => updateContent({ categories: portal.content.categories.map((category) => category.id === categoryId ? { ...category, ...patch } : category) });
+  const addCategory = () => updateContent({ categories: [...portal.content.categories, { id: crypto.randomUUID(), title: "Nueva sección", description: "", documents: [] }] });
+  const addDocument = (category) => {
+    const draft = documentDrafts[category.id] || { title: "", url: "" };
+    if (!draft.title.trim()) return;
+    updateCategory(category.id, { documents: [...category.documents, { id: crypto.randomUUID(), title: draft.title.trim(), url: draft.url.trim() }] });
+    setDocumentDrafts((current) => ({ ...current, [category.id]: { title: "", url: "" } }));
+  };
+  const publishCommunication = () => {
+    if (!messageDraft.trim()) return;
+    const createdAt = new Date().toISOString();
+    const next = { ...portal, communications: [{ id: crypto.randomUUID(), message: DOMPurify.sanitize(messageDraft.trim()), createdAt, date: new Date(createdAt).toLocaleDateString("es-PY", { timeZone: "America/Asuncion" }), time: new Date(createdAt).toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit" }) }, ...portal.communications] };
+    setPortal(next); setMessageDraft(""); savePortal(next);
+  };
+  const addLink = () => {
+    if (!linkDraft.name.trim() || !/^https?:\/\//i.test(linkDraft.url.trim())) return;
+    const next = { ...portal, links: [...portal.links, { ...linkDraft, id: crypto.randomUUID(), name: linkDraft.name.trim(), description: linkDraft.description.trim(), url: linkDraft.url.trim() }] };
+    setPortal(next); setLinkDraft({ name: "", description: "", url: "" }); savePortal(next);
+  };
+  if (!portal) return <div className="app" style={getBrandStyles(content)}><Header content={{ ...content, logoUrl: "/orbital-solutions.svg", headerSubtitle: "Orbital Solutions" }} /><main className="custom-portal-page"><p className="portal-empty">{error || "Cargando portal…"}</p><a className="module-switch-link" href={isAdmin ? "/admin" : "/modulos"}>Volver al selector de módulos</a></main></div>;
+
+  const contentData = portal.content;
+  const displayCommunications = portal.communications;
+  return <div className="app custom-portal-app" style={getBrandStyles({ ...content, backgroundColor: portal.brand.backgroundColor, backgroundImage: portal.brand.backgroundImage })}>
+    <Header content={{ ...content, logoUrl: "/orbital-solutions.svg", headerSubtitle: portal.name }} />
+    <main className="custom-portal-page">
+      <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin" : "/modulos"}><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ORBITAL SOLUTIONS / {portal.name.toLocaleUpperCase("es")}</span></nav>
+      <header className="custom-portal-heading"><span className="pay-kicker">PORTAL DE TRABAJO</span>{isAdmin && activeView === "contenido" ? <><label>Nombre del portal<input value={contentData.title} onChange={(event) => updateContent({ title: event.target.value.slice(0, 80) })} maxLength="80" /></label><label>Descripción<textarea value={contentData.description} onChange={(event) => updateContent({ description: event.target.value.slice(0, 240) })} maxLength="240" rows="2" /></label><div className="custom-portal-brand-fields"><label>Color de fondo<input type="color" value={portal.brand.backgroundColor} onChange={(event) => setPortal((current) => ({ ...current, brand: { ...current.brand, backgroundColor: event.target.value } }))} /></label><label>Imagen de fondo (URL)<input type="url" value={portal.brand.backgroundImage} onChange={(event) => setPortal((current) => ({ ...current, brand: { ...current.brand, backgroundImage: event.target.value } }))} placeholder="https://..." /></label><small>El logo institucional de Orbital Solutions se mantiene fijo.</small></div></> : <><h1>{contentData.title || portal.name}</h1><p>{contentData.description || portal.description}</p></>}</header>
+      <nav className="custom-portal-tabs" aria-label="Secciones del portal">{[["inicio", "Inicio"], ["contenido", "Contenido"], ["comunicados", "Comunicados"], ["accesos", "Accesos"]].map(([id, label]) => <button type="button" className={activeView === id ? "is-active" : ""} key={id} onClick={() => setActiveView(id)}>{label}</button>)}</nav>
+      {notice && <p className="custom-portal-notice" role="status">{notice}</p>}{error && <p className="custom-portal-error" role="alert">{error}</p>}
+      {activeView === "inicio" && <section className="custom-portal-home"><div className="custom-portal-home-heading"><span className="pay-kicker">ESPACIO DE TRABAJO</span><h2>Bienvenido a {contentData.title || portal.name}</h2><p>Documentación, novedades y herramientas del equipo en un solo lugar.</p></div><div className="custom-portal-stats"><article><strong>{contentData.categories.length}</strong><span>SECCIONES</span></article><article><strong>{displayCommunications.length}</strong><span>COMUNICADOS</span></article><article><strong>{portal.links.length}</strong><span>ACCESOS</span></article></div><h3>Actividad reciente</h3>{displayCommunications[0] ? <article className="custom-portal-communication"><strong>Último comunicado</strong><p>{displayCommunications[0].message}</p><small>{displayCommunications[0].date} · {displayCommunications[0].time}</small></article> : <p className="custom-portal-empty">Todavía no hay comunicados publicados.</p>}</section>}
+      {activeView === "contenido" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">BIBLIOTECA DEL EQUIPO</span><h2>Contenido y procedimientos</h2><p>Organizá categorías, guías y documentos como en la base de Wallet.</p></div>{isAdmin && <button type="button" onClick={addCategory}>＋ Agregar sección</button>}</div>{contentData.categories.map((category) => <article className="custom-portal-category" key={category.id}>{isAdmin ? <><div className="custom-portal-category-fields"><label>Nombre de la sección<input value={category.title} onChange={(event) => updateCategory(category.id, { title: event.target.value })} maxLength="160" /></label><label>Descripción<textarea value={category.description} onChange={(event) => updateCategory(category.id, { description: event.target.value })} maxLength="500" rows="2" /></label><button className="custom-portal-remove" type="button" onClick={() => updateContent({ categories: contentData.categories.filter((item) => item.id !== category.id) })}>Eliminar sección</button></div><div className="custom-portal-doc-list">{category.documents.map((document) => <div className="custom-portal-doc-editor" key={document.id}><div className="custom-portal-doc-row"><label>Documento<input value={document.title} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, title: event.target.value } : item) })} /></label><label>URL externa<input type="url" value={document.url} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, url: event.target.value } : item) })} placeholder="https://..." /></label><button className="custom-portal-remove" type="button" onClick={() => updateCategory(category.id, { documents: category.documents.filter((item) => item.id !== document.id) })}>Quitar</button></div><label className="custom-portal-document-content-label">Contenido de la guía<textarea rows="5" value={document.content || ""} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, content: event.target.value } : item) })} placeholder="Contenido de referencia o texto de la guía" /></label>{document.originalHtmlUrl && <small>Documento HTML asociado: {document.originalHtmlUrl}</small>}</div>)}</div><div className="custom-portal-add-doc"><input aria-label="Nombre del nuevo documento" placeholder="Nombre del documento" value={(documentDrafts[category.id] || {}).title || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), title: event.target.value } }))} /><input aria-label="URL del nuevo documento" type="url" placeholder="https://..." value={(documentDrafts[category.id] || {}).url || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), url: event.target.value } }))} /><button type="button" onClick={() => addDocument(category)}>＋ Agregar documento</button></div></> : <><h3>{category.title}</h3><p>{category.description}</p>{category.documents.map((document) => <article className="custom-portal-document-item" key={document.id}>{document.content && <div className="custom-portal-document-body" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(document.content) }} />}{document.url && <a className="custom-portal-document-link" href={document.url} target="_blank" rel="noopener noreferrer">Abrir {document.title} <span>↗</span></a>}{document.originalHtmlUrl && <a className="custom-portal-document-link" href={document.originalHtmlUrl} target="_blank" rel="noopener noreferrer">Abrir guía HTML <span>↗</span></a>}</article>)}</>}</article>)}{!contentData.categories.length && <p className="custom-portal-empty">Todavía no hay secciones.</p>}{isAdmin && <button className="custom-portal-save" type="button" disabled={saving} onClick={() => savePortal()}>{saving ? "Guardando…" : "Guardar contenido"}</button>}</section>}
+      {activeView === "comunicados" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">AVISOS DEL EQUIPO</span><h2>Comunicados</h2><p>Publicá novedades para las personas habilitadas en este portal.</p></div></div>{isAdmin && <div className="custom-portal-publish"><label>Nuevo comunicado<textarea value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} rows="5" maxLength="20000" placeholder="Escribí el aviso para el equipo…" /></label><button type="button" disabled={!messageDraft.trim() || saving} onClick={publishCommunication}>{saving ? "Publicando…" : "Publicar comunicado"}</button></div>}<div className="custom-portal-communications">{displayCommunications.map((item) => <article className="custom-portal-communication" key={item.id}><p>{item.message}</p><small>{item.date} · {item.time}</small>{isAdmin && <button className="custom-portal-remove" type="button" onClick={() => savePortal({ ...portal, communications: displayCommunications.filter((entry) => entry.id !== item.id) })}>Eliminar</button>}</article>)}{!displayCommunications.length && <p className="custom-portal-empty">Todavía no hay comunicados publicados.</p>}</div></section>}
+      {activeView === "accesos" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">HERRAMIENTAS DEL EQUIPO</span><h2>Accesos</h2><p>Reuní los enlaces externos que necesita el equipo.</p></div></div>{isAdmin && <div className="custom-portal-link-form"><label>Nombre<input value={linkDraft.name} onChange={(event) => setLinkDraft((current) => ({ ...current, name: event.target.value }))} maxLength="160" placeholder="Ej. Panel de operaciones" /></label><label>Descripción<input value={linkDraft.description} onChange={(event) => setLinkDraft((current) => ({ ...current, description: event.target.value }))} maxLength="500" placeholder="Opcional" /></label><label>URL<input type="url" value={linkDraft.url} onChange={(event) => setLinkDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://..." /></label><button type="button" disabled={!linkDraft.name.trim() || !/^https?:\/\//i.test(linkDraft.url) || saving} onClick={addLink}>＋ Agregar acceso</button></div>}<div className="custom-portal-links">{portal.links.map((link) => <article key={link.id}><span className="portal-card-icon">↗</span><h3>{link.name}</h3><p>{link.description}</p><a href={link.url} target="_blank" rel="noopener noreferrer">Abrir acceso ↗</a>{isAdmin && <button className="custom-portal-remove" type="button" onClick={() => savePortal({ ...portal, links: portal.links.filter((item) => item.id !== link.id) })}>Eliminar acceso</button>}</article>)}{!portal.links.length && <p className="custom-portal-empty">Todavía no hay accesos agregados.</p>}</div></section>}
+    </main>
+  </div>;
 }
 
 function PayGuidesSection({ isAdmin }) {
@@ -1054,6 +1159,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [sessionHistory, setSessionHistory] = useState([]);
   const [sessionHistoryError, setSessionHistoryError] = useState("");
   const [generatedProjects, setGeneratedProjects] = useState(["wallet", "pay"]);
+  const [availablePortals, setAvailablePortals] = useState([]);
   const [savingUserChanges, setSavingUserChanges] = useState(false);
   const [userChangesPending, setUserChangesPending] = useState(false);
   const [userChangesMessage, setUserChangesMessage] = useState("");
@@ -1067,6 +1173,10 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
 
   useEffect(() => {
     if (authenticated) obtenerUsuariosAdmin().then(setAdminUsers).catch(() => null);
+  }, [authenticated]);
+  useEffect(() => {
+    if (!authenticated) return;
+    fetch("/api/modulos", { cache: "no-cache" }).then((response) => response.ok ? response.json() : []).then((items) => setAvailablePortals(Array.isArray(items) ? items : [])).catch(() => null);
   }, [authenticated]);
   useEffect(() => {
     if (!authenticated || adminSection !== "password") return undefined;
@@ -1648,6 +1758,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                     <legend>Módulos habilitados</legend>
                     <label><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes("wallet")} onChange={(event) => updateUserProjects(usuario.username, "wallet", event.target.checked)} /> Orbital Wallet</label>
                     <label><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes("pay")} onChange={(event) => updateUserProjects(usuario.username, "pay", event.target.checked)} /> Orbital Pay</label>
+                    {availablePortals.map((portal) => <label key={portal.id}><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes(portal.id)} onChange={(event) => updateUserProjects(usuario.username, portal.id, event.target.checked)} /> {portal.name}</label>)}
                   </fieldset>}
                 </div>
                 <div className="admin-user-actions">
@@ -1686,7 +1797,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 </select>
               </label>
             </div>
-            {generatedRole === AGENT_ROLE && <fieldset className="create-user-projects"><legend>Módulos habilitados para el agente</legend><label><input type="checkbox" checked={generatedProjects.includes("wallet")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "wallet"])] : current.filter((project) => project !== "wallet"))} /> Orbital Wallet</label><label><input type="checkbox" checked={generatedProjects.includes("pay")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "pay"])] : current.filter((project) => project !== "pay"))} /> Orbital Pay</label></fieldset>}
+            {generatedRole === AGENT_ROLE && <fieldset className="create-user-projects"><legend>Módulos habilitados para el agente</legend><label><input type="checkbox" checked={generatedProjects.includes("wallet")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "wallet"])] : current.filter((project) => project !== "wallet"))} /> Orbital Wallet</label><label><input type="checkbox" checked={generatedProjects.includes("pay")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "pay"])] : current.filter((project) => project !== "pay"))} /> Orbital Pay</label>{availablePortals.map((portal) => <label key={portal.id}><input type="checkbox" checked={generatedProjects.includes(portal.id)} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, portal.id])] : current.filter((project) => project !== portal.id))} /> {portal.name}</label>)}</fieldset>}
             <div className="access-actions">
               <button className="secondary-admin-button" type="button" onClick={fillGeneratedPassword}>Generar contraseña</button>
               <button type="submit">Crear usuario</button>
@@ -2103,6 +2214,13 @@ function App() {
     if (!leerSesionAdmin()) return <AdminPage key={adminContentRevision} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     return <AdminModulePicker content={content} />;
+  }
+
+  if (ruta.startsWith("portal/") || ruta.startsWith("admin/portal/")) {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
+    const portalId = decodeURIComponent(ruta.startsWith("portal/") ? ruta.slice("portal/".length) : ruta.slice("admin/portal/".length));
+    if (leerRolSesionAdmin() !== ADMIN_ROLE && !proyectosUsuario().includes(portalId)) return <AdminAccessRedirect target="/modulos" />;
+    return <CustomPortalPage content={content} portalId={portalId} />;
   }
 
   if (ruta === "admin/wallet") {

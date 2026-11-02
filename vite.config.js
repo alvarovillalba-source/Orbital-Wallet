@@ -20,6 +20,7 @@ const payCaseImagesDirectory = path.resolve(process.cwd(), 'data/pay-casos-image
 const payGuidesFile = path.resolve(process.cwd(), 'data/pay-guides.json')
 const notificationsFile = path.resolve(process.cwd(), 'data/notificaciones.json')
 const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
+const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const authSessions = new Map()
 
@@ -70,6 +71,13 @@ function verifyPassword(password, storedHash) {
   return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
+function readCustomModuleIds() {
+  try {
+    const modules = JSON.parse(fs.readFileSync(modulesFile, 'utf8'))
+    return Array.isArray(modules) ? modules.map((module) => module?.id).filter((id) => typeof id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(id)) : []
+  } catch { return [] }
+}
+
 function readUsers() {
   const users = JSON.parse(fs.readFileSync(usuariosFile, 'utf8'))
   let changed = false
@@ -86,7 +94,8 @@ function readUsers() {
       user.projects = ['wallet', 'pay']
       changed = true
     } else {
-      const projects = user.projects.filter((project) => ['wallet', 'pay'].includes(project))
+      const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
+      const projects = user.projects.filter((project) => allowedProjects.has(project))
       if (projects.length !== user.projects.length) changed = true
       user.projects = projects
     }
@@ -843,6 +852,54 @@ function comunicadosApi() {
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar los portales.' }) }
       })
 
+      server.middlewares.use('/api/modulo', async (request, response, next) => {
+        if (!['GET', 'PUT'].includes(request.method)) return next()
+        const user = currentSessionUser(request)
+        if (!user) return sendJson(response, 403, { error: 'Iniciá sesión para acceder al portal.' })
+        const moduleId = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
+        if (!/^[a-zA-Z0-9-]{1,80}$/.test(moduleId)) return sendJson(response, 400, { error: 'El portal solicitado no es válido.' })
+        try {
+          const modules = fs.existsSync(modulesFile) ? JSON.parse(fs.readFileSync(modulesFile, 'utf8')) : []
+          const index = modules.findIndex((module) => module.id === moduleId)
+          if (index < 0) return sendJson(response, 404, { error: 'No se encontró el portal.' })
+          if (user.role !== 'administrador' && !user.projects?.includes(moduleId)) return sendJson(response, 403, { error: 'No tenés acceso a este portal.' })
+          if (request.method === 'GET') return sendJson(response, 200, modules[index])
+          if (user.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede configurar el portal.' })
+          const updated = await readRequestBody(request)
+          const validDocument = (document) => document && typeof document.id === 'string' && typeof document.title === 'string' && document.title.trim() && document.title.length <= 200 && typeof document.url === 'string' && document.url.length <= 4000 && (!document.url || /^https?:\/\//i.test(document.url)) && (document.content == null || (typeof document.content === 'string' && document.content.length <= 200000)) && (document.originalHtmlUrl == null || (typeof document.originalHtmlUrl === 'string' && document.originalHtmlUrl.length <= 4000 && (document.originalHtmlUrl.startsWith('/document-assets/') || /^https?:\/\//i.test(document.originalHtmlUrl))))
+          const validContent = !updated.content || (typeof updated.content.title === 'string' && updated.content.title.length <= 120 && typeof updated.content.description === 'string' && updated.content.description.length <= 500 && Array.isArray(updated.content.categories) && updated.content.categories.length <= 100 && updated.content.categories.every((category) => category && typeof category.id === 'string' && typeof category.title === 'string' && category.title.trim() && category.title.length <= 160 && typeof category.description === 'string' && category.description.length <= 500 && Array.isArray(category.documents) && category.documents.length <= 200 && category.documents.every(validDocument)))
+          const validCommunications = !updated.communications || (Array.isArray(updated.communications) && updated.communications.length <= 500 && updated.communications.every((item) => item && typeof item.id === 'string' && typeof item.message === 'string' && item.message.trim() && item.message.length <= 20000 && typeof item.createdAt === 'string'))
+          const validLinks = !updated.links || (Array.isArray(updated.links) && updated.links.length <= 200 && updated.links.every((link) => link && typeof link.id === 'string' && typeof link.name === 'string' && link.name.trim() && link.name.length <= 160 && typeof link.description === 'string' && link.description.length <= 500 && typeof link.url === 'string' && /^https?:\/\//i.test(link.url) && link.url.length <= 4000))
+          const validBrand = !updated.brand || (typeof updated.brand.backgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(updated.brand.backgroundColor) && typeof updated.brand.backgroundImage === 'string' && updated.brand.backgroundImage.length <= 4000 && (!updated.brand.backgroundImage || /^https:\/\//i.test(updated.brand.backgroundImage)))
+          if (!updated || updated.id !== moduleId || typeof updated.name !== 'string' || !updated.name.trim() || updated.name.length > 80 || typeof updated.description !== 'string' || updated.description.length > 240 || !validContent || !validCommunications || !validLinks || !validBrand) return sendJson(response, 400, { error: 'Revisá el contenido, los comunicados, la identidad visual y los enlaces del portal.' })
+          modules[index] = updated
+          fs.writeFileSync(modulesFile, JSON.stringify(modules, null, 2))
+          return sendJson(response, 200, updated)
+        } catch { return sendJson(response, 400, { error: 'No se pudo guardar la configuración del portal.' }) }
+      })
+
+      server.middlewares.use('/api/modulos', async (request, response, next) => {
+        if (!['GET', 'PUT'].includes(request.method)) return next()
+        const user = currentSessionUser(request)
+        if (!user) return sendJson(response, 403, { error: 'Iniciá sesión para ver los portales.' })
+        if (!fs.existsSync(modulesFile)) fs.writeFileSync(modulesFile, '[]')
+        if (request.method === 'GET') {
+          try {
+            const modules = JSON.parse(fs.readFileSync(modulesFile, 'utf8'))
+            return sendJson(response, 200, user.role === 'administrador' ? modules : modules.filter((module) => user.projects?.includes(module.id)))
+          }
+          catch { return sendJson(response, 200, []) }
+        }
+        if (user.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede gestionar los portales.' })
+        try {
+          const modules = await readRequestBody(request)
+          const valid = Array.isArray(modules) && modules.length <= 100 && modules.every((module) => module && typeof module.id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(module.id) && typeof module.name === 'string' && module.name.trim() && module.name.length <= 80 && typeof module.description === 'string' && module.description.length <= 240)
+          if (!valid || new Set(modules.map((module) => module.id)).size !== modules.length) return sendJson(response, 400, { error: 'Revisá el nombre y la descripción del portal.' })
+          fs.writeFileSync(modulesFile, JSON.stringify(modules, null, 2))
+          return sendJson(response, 200, { ok: true, modules })
+        } catch { return sendJson(response, 400, { error: 'No se pudieron guardar los portales.' }) }
+      })
+
       server.middlewares.use('/api/pay/casinos', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
         if (!canUsePay(request)) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
@@ -1466,9 +1523,10 @@ function comunicadosApi() {
         try {
           const submittedUsers = await readRequestBody(request)
           const currentUsers = readUsers()
+          const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
           if (!Array.isArray(submittedUsers) || submittedUsers.some((user) =>
             typeof user.username !== 'string' || !['administrador', 'agente'].includes(user.role) ||
-            (user.projects !== undefined && (!Array.isArray(user.projects) || user.projects.some((project) => !['wallet', 'pay'].includes(project)) || (user.role === 'agente' && user.projects.length === 0)))
+            (user.projects !== undefined && (!Array.isArray(user.projects) || user.projects.some((project) => !allowedProjects.has(project)) || (user.role === 'agente' && user.projects.length === 0)))
           )) throw new Error('Formato inválido')
 
           const updatedUsers = submittedUsers.map((user) => {

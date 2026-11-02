@@ -5,15 +5,27 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
   const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const frameRef = useRef(null);
   const [busy, setBusy] = useState(false);
+  const [portals, setPortals] = useState([]);
+
+  useEffect(() => {
+    fetch("/api/modulos", { cache: "no-cache" }).then((response) => response.ok ? response.json() : []).then((items) => setPortals(Array.isArray(items) ? items : [])).catch(() => setPortals([]));
+  }, []);
+
+  const portalCategories = (portal) => (portal.content?.categories || content.categories || []).map((category) => ({
+    target: category.id || category.target,
+    title: category.title,
+  }));
+  const sendOptions = () => frameRef.current?.contentWindow?.postMessage({
+    type: "orbital-studio-options",
+    categories: (content.categories || []).map(({ target, title }) => ({ target, title })),
+    portals: portals.map((portal) => ({ id: portal.id, name: portal.name, categories: portalCategories(portal) })),
+  }, "*");
+  useEffect(() => { sendOptions(); }, [portals, content.categories]);
 
   useEffect(() => {
     const sendTheme = () => frameRef.current?.contentWindow?.postMessage({
       type: "orbital-studio-theme",
       theme: document.documentElement.dataset.theme === "light" ? "light" : "dark",
-    }, "*");
-    const sendOptions = () => frameRef.current?.contentWindow?.postMessage({
-      type: "orbital-studio-options",
-      categories: (content.categories || []).map(({ target, title }) => ({ target, title })),
     }, "*");
     const receive = async (event) => {
       if (event.source !== frameRef.current?.contentWindow) return;
@@ -63,7 +75,28 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           const result = await saved.json();
           if (!saved.ok) throw new Error(result.error || "No se pudo publicar la guía en Pay.");
           frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-publish-result", ok: true, message: `“${data.title}” se agregó a Orbital Pay.` }, "*");
-        } else throw new Error("Elegí Orbital Wallet o Orbital Pay como destino.");
+        } else {
+          const portal = portals.find((item) => item.id === data.destination);
+          if (!portal) throw new Error("Elegí un portal disponible como destino.");
+          const category = portalCategories(portal).find((item) => item.target === data.categoryTarget);
+          if (!category) throw new Error(`Elegí una sección de ${portal.name}.`);
+          const response = await fetch(`/api/modulo?id=${encodeURIComponent(portal.id)}`, { cache: "no-cache" });
+          const savedPortal = await response.json();
+          if (!response.ok) throw new Error(savedPortal.error || `No se pudo abrir ${portal.name}.`);
+          const portalContent = savedPortal.content || {
+            title: savedPortal.name,
+            description: savedPortal.description || "Organizá la información y los procesos de este equipo.",
+            categories: (content.categories || []).map((item) => ({ id: item.target, title: item.title, description: item.description || "", documents: (item.documents || []).map((document) => ({ ...document, id: crypto.randomUUID(), url: document.url || "", content: document.content || "" })) })),
+          };
+          const targetCategory = portalContent.categories.find((item) => item.id === data.categoryTarget);
+          if (!targetCategory) throw new Error(`La sección elegida ya no está disponible en ${portal.name}. Actualizá Orbital Studio e intentá de nuevo.`);
+          const updatedPortal = { ...savedPortal, content: { ...portalContent, categories: portalContent.categories.map((item) => item.id === data.categoryTarget ? { ...item, documents: [...item.documents, { id: crypto.randomUUID(), title: String(data.title).trim(), url: "", content: contentHtml }] } : item) } };
+          const saved = await fetch(`/api/modulo?id=${encodeURIComponent(portal.id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updatedPortal) });
+          const result = await saved.json();
+          if (!saved.ok) throw new Error(result.error || `No se pudo publicar el documento en ${portal.name}.`);
+          setPortals((current) => current.map((item) => item.id === result.id ? result : item));
+          frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-publish-result", ok: true, message: `“${data.title}” se agregó a ${portal.name} · ${category.title}.` }, "*");
+        }
       } catch (error) {
         frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-publish-result", ok: false, message: error.message || "No se pudo publicar el documento." }, "*");
       } finally { setBusy(false); }
@@ -72,7 +105,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
     const themeObserver = new MutationObserver(sendTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => { window.removeEventListener("message", receive); themeObserver.disconnect(); };
-  }, [content, onSaveContent, busy, requestPassword]);
+  }, [content, onSaveContent, busy, requestPassword, portals]);
 
   return (
     <div className="app admin-studio-app" style={getBrandStyles(content)}>
@@ -91,7 +124,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           title="Orbital Studio · Constructor de guías"
           src="/orbital-studio.html"
           onLoad={() => {
-            frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-options", categories: (content.categories || []).map(({ target, title }) => ({ target, title })) }, "*");
+            sendOptions();
             frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-theme", theme: document.documentElement.dataset.theme === "light" ? "light" : "dark" }, "*");
           }}
           sandbox="allow-scripts allow-forms allow-downloads allow-modals"

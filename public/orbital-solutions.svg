@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 150" role="img" aria-labelledby="title">
+  <title id="title">Orbital Solutions</title>
+  <defs>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff603d"/><stop offset="1" stop-color="#e42d67"/></linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#orbit)" stroke-width="7">
+    <circle cx="77" cy="75" r="43"/>
+    <ellipse cx="77" cy="75" rx="66" ry="22" transform="rotate(-32 77 75)"/>
+  </g>
+  <circle cx="129" cy="42" r="6" fill="#ff603d"/>
+  <text x="160" y="77" fill="#fff" font-family="Inter,Arial,sans-serif" font-size="55" font-weight="750" letter-spacing="1">ORBITAL</text>
+  <text x="164" y="119" fill="#b9c0cc" font-family="Inter,Arial,sans-serif" font-size="25" font-weight="600" letter-spacing="9">SOLUTIONS</text>
+</svg>
