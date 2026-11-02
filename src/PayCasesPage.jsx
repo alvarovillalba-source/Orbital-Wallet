@@ -134,7 +134,7 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
           {!loading && !activeCasinos.length && <p className="pay-case-empty">Todavía no hay casinos activos. Pedile a un administrador que configure casinos y métodos de pago.</p>}
           {selectedCasino && !methods.length && <p className="pay-case-empty">Este casino aún no tiene métodos de pago configurados por administración.</p>}
           {message && <p className={`pay-notice ${messageError ? "pay-notice-error" : ""}`} role={messageError ? "alert" : "status"}>{message}</p>}
-          <button type="submit" disabled={saving || uploadingImages || loading || !activeCasinos.length || !methods.length}>{saving ? (uploadingImages ? "Subiendo imágenes…" : "Guardando…") : "Guardar caso"} <span>→</span></button>
+          <button className="pay-case-submit" type="submit" disabled={saving || uploadingImages || loading || !activeCasinos.length || !methods.length}><span className="pay-case-submit-label">{saving ? (uploadingImages ? "Subiendo imágenes…" : "Guardando…") : "Guardar caso"}</span><span className="pay-case-submit-arrow" aria-hidden="true">→</span></button>
         </form>
       </section>
     </main>

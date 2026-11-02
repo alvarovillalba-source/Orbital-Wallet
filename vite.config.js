@@ -20,7 +20,42 @@ const payCaseImagesDirectory = path.resolve(process.cwd(), 'data/pay-casos-image
 const payGuidesFile = path.resolve(process.cwd(), 'data/pay-guides.json')
 const notificationsFile = path.resolve(process.cwd(), 'data/notificaciones.json')
 const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
+const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const authSessions = new Map()
+
+function readUserSessionHistory() {
+  if (!fs.existsSync(userSessionHistoryFile)) return []
+  try {
+    const history = JSON.parse(fs.readFileSync(userSessionHistoryFile, 'utf8'))
+    return Array.isArray(history) ? history : []
+  } catch { return [] }
+}
+
+function closeUserSession(session, logoutReason = 'Cierre de sesión') {
+  if (!session?.historyId) return
+  const history = readUserSessionHistory()
+  const entry = history.find((item) => item.id === session.historyId)
+  if (entry && !entry.logoutAt) {
+    entry.logoutAt = new Date().toISOString()
+    entry.logoutReason = logoutReason
+    fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+  }
+  session.historyId = null
+}
+
+function closeOrphanedUserSessions() {
+  const history = readUserSessionHistory()
+  const timestamp = new Date().toISOString()
+  let changed = false
+  for (const entry of history) {
+    if (!entry.logoutAt) {
+      entry.logoutAt = timestamp
+      entry.logoutReason = 'Cierre por reinicio del servidor'
+      changed = true
+    }
+  }
+  if (changed) fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+}
 
 function hashPassword(password, salt = randomBytes(16).toString('hex')) {
   const hash = scryptSync(password, salt, 64).toString('hex')
@@ -87,11 +122,15 @@ function currentSessionUser(request) {
   const token = request.headers.cookie?.match(/(?:^|;\s*)orbital_admin_session=([^;]+)/)?.[1]
   const session = token && authSessions.get(token)
   if (!session || session.expiresAt <= Date.now()) {
-    if (token) authSessions.delete(token)
+    if (token) {
+      closeUserSession(session, 'Sesión vencida')
+      authSessions.delete(token)
+    }
     return null
   }
   const user = readUsers().find((item) => item.username === session.username)
   if (!user || user.locked) {
+    closeUserSession(session, 'Sesión invalidada')
     authSessions.delete(token)
     return null
   }
@@ -552,6 +591,7 @@ function comunicadosApi() {
   return {
     name: 'comunicados-api',
     configureServer(server) {
+      closeOrphanedUserSessions()
       server.middlewares.use((request, response, next) => {
         const method = String(request.method || 'GET').toUpperCase()
         if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return next()
@@ -1272,6 +1312,12 @@ function comunicadosApi() {
         return sendJson(response, 200, { user: safeUser(user) })
       })
 
+      server.middlewares.use('/api/admin/users/session-history', (request, response, next) => {
+        if (request.method !== 'GET') return next()
+        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar el historial de sesiones.' })
+        return sendJson(response, 200, readUserSessionHistory().sort((a, b) => new Date(b.loginAt) - new Date(a.loginAt)))
+      })
+
       server.middlewares.use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
@@ -1306,7 +1352,11 @@ function comunicadosApi() {
           user.locked = false
           fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
           const token = randomBytes(32).toString('hex')
-          authSessions.set(token, { username: user.username, expiresAt: Date.now() + 8 * 60 * 60 * 1000 })
+          const session = { username: user.username, expiresAt: Date.now() + 8 * 60 * 60 * 1000, historyId: randomBytes(12).toString('hex') }
+          const history = readUserSessionHistory()
+          history.push({ id: session.historyId, username: user.username, displayName: String(user.displayName || user.name || user.username), role: user.role, loginAt: new Date().toISOString(), logoutAt: null, logoutReason: null })
+          fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+          authSessions.set(token, session)
           response.setHeader('Set-Cookie', `orbital_admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
           return sendJson(response, 200, { user: safeUser(user) })
         } catch {
@@ -1317,7 +1367,10 @@ function comunicadosApi() {
       server.middlewares.use('/api/auth/logout', (request, response, next) => {
         if (request.method !== 'POST') return next()
         const token = request.headers.cookie?.match(/(?:^|;\s*)orbital_admin_session=([^;]+)/)?.[1]
-        if (token) authSessions.delete(token)
+        if (token) {
+          closeUserSession(authSessions.get(token))
+          authSessions.delete(token)
+        }
         response.setHeader('Set-Cookie', 'orbital_admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
         return sendJson(response, 200, { ok: true })
       })

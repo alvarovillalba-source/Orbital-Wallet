@@ -32,6 +32,11 @@ const DEFAULT_ADMIN_USERNAME = "admin";
 const ADMIN_ROLE = "administrador";
 const AGENT_ROLE = "agente";
 
+function formatSessionTimestamp(value) {
+  if (!value) return "En curso";
+  return new Intl.DateTimeFormat("es-PY", { dateStyle: "short", timeStyle: "short", timeZone: "America/Asuncion" }).format(new Date(value));
+}
+
 function PortalDirectory({ project, manage = false }) {
   const [portals, setPortals] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -346,14 +351,14 @@ function combinarConfiguracion(config) {
   return {
     ...configuracionInicial,
     ...config,
-    categories: (config?.categories?.length ? config.categories : configuracionInicial.categories).map((categoria, index) => ({
+    categories: (Array.isArray(config?.categories) ? config.categories : configuracionInicial.categories).map((categoria, index) => ({
       ...configuracionInicial.categories[index],
       ...categoria,
       logo: categoria.logo || "",
       content: categoria.content || "",
       documents: categoria.documents || documentosPorCategoria[categoria.target]?.documents || [],
     })),
-    processes: config?.processes?.length ? config.processes : configuracionInicial.processes,
+    processes: Array.isArray(config?.processes) ? config.processes : configuracionInicial.processes,
   };
 }
 
@@ -470,8 +475,8 @@ function Header({ content, username = "" }) {
   const isAdminMode = currentPath === "/admin" || currentPath.startsWith("/admin/");
   const isModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
   const moduleHref = isAdminMode ? "/admin" : "/modulos";
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
-  const isPlatformModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
+  const theme = "dark";
+  const isPlatformModuleSelector = currentPath === "/modulos" || currentPath === "/admin" || currentPath === "/admin/usuarios" || (currentPath === "/" && !activeUsername);
   const configuredLogo = isPlatformModuleSelector ? content.mainLogoUrl : currentPath.includes("pay") ? content.payLogoUrl : content.logoUrl;
   const activeLogo = configuredLogo || logo;
 
@@ -479,15 +484,7 @@ function Header({ content, username = "" }) {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
     window.dispatchEvent(new CustomEvent("orbital-theme-change", { detail: theme }));
-  }, [theme]);
-
-  const toggleTheme = () => setTheme((currentTheme) => {
-    const nextTheme = currentTheme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = nextTheme;
-    localStorage.setItem(THEME_KEY, nextTheme);
-    window.dispatchEvent(new CustomEvent("orbital-theme-change", { detail: nextTheme }));
-    return nextTheme;
-  });
+  }, []);
 
   useEffect(() => {
     if (!activeUsername) return undefined;
@@ -547,15 +544,6 @@ function Header({ content, username = "" }) {
     window.location.href = "/";
   };
 
-  const themeControl = <button
-    className="header-option-link"
-    type="button"
-    onClick={toggleTheme}
-  >
-    <span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{theme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></> : <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />}</svg></span>
-    {theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
-  </button>;
-
   return (
     <header className="hero">
       <div className="hero-actions">
@@ -565,17 +553,11 @@ function Header({ content, username = "" }) {
             <div className="header-account-status"><span className="header-account-status-dot" />{isAdministrator ? "Cuenta administradora" : "Cuenta de agente"}</div>
             {isAdministrator && currentPath !== "/admin" && <a className="header-option-link" href="/admin"><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-5 8 5v12h-6v-7h-4v7z" /></svg></span><span>Panel de administración</span></a>}
             {isAdministrator && isAdminMode && <a className="header-option-link" href="/modulos"><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5" /><path d="M19 5v4m-2-2h4" /></svg></span><span>Pasar a modo agente</span></a>}
-            {isAdministrator && <a className="header-option-link" href="/admin/password"><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><path d="M3.5 20c.4-3.2 2.3-5 5.5-5 2 0 3.5.7 4.5 2M16 11h5m-2.5-2.5v5" /></svg></span><span>Usuarios y acceso</span></a>}
             {!isModuleSelector && <a className="header-option-link" href={moduleHref}><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></span><span>Cambiar módulo</span></a>}
-            {themeControl}
             <button className="header-option-link" type="button" onClick={cerrarSesion}><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m10-9h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg></span><span>Cerrar sesión</span></button>
           </div>
         </details>}
         {isAgent && <AgentNotificationsPanel username={activeUsername} />}
-        {!activeUsername && <button className="theme-toggle" type="button" title={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} onClick={toggleTheme}>
-          <svg aria-hidden="true" viewBox="0 0 24 24">{theme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></> : <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />}</svg>
-          {theme === "dark" ? "Modo claro" : "Modo oscuro"}
-        </button>}
       </div>
       <div className="hero-content">
         <img src={activeLogo} alt={isPlatformModuleSelector ? "Plataforma Orbital" : currentPath.includes("pay") ? "Orbital Pay" : "Orbital Wallet"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
@@ -878,23 +860,17 @@ function ModulePicker({ content, isAdmin = false }) {
   const projects = isAdmin ? ["wallet", "pay"] : proyectosUsuario();
   const walletHref = isAdmin ? "/admin/wallet" : "/";
   const payHref = isAdmin ? "/admin/pay" : "/orbital-pay";
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
-  useEffect(() => {
-    const syncTheme = (event) => setTheme(event.detail || localStorage.getItem(THEME_KEY) || "dark");
-    window.addEventListener("orbital-theme-change", syncTheme);
-    return () => window.removeEventListener("orbital-theme-change", syncTheme);
-  }, []);
-  const lightScreenStyle = theme === "light" ? { backgroundColor: "#f4f1ed", backgroundImage: "linear-gradient(145deg, #faf8f5 0%, #f0ede8 100%)", color: "#172b4d" } : {};
-  return <div className={`app${isAdmin ? " admin-home-module-picker" : ""}`} data-theme={theme} style={{ ...getBrandStyles(content), ...lightScreenStyle }}>
+  return <div className={`app${isAdmin ? " admin-home-module-picker" : ""}`} data-theme="dark" style={getBrandStyles(content)}>
     <Header content={content} />
     <main className="module-picker">
       <div className="section-heading"><span className="pay-kicker">{isAdmin ? "CENTRO DE ADMINISTRACIÓN" : "PLATAFORMA ORBITAL"}</span><h1>{isAdmin ? "Elegí un módulo" : "¿A qué módulo querés ingresar?"}</h1><p>{isAdmin ? "Seleccioná el espacio que querés administrar." : "Elegí el espacio de trabajo que necesitás usar."}</p></div>
       <div className={`module-grid${isAdmin ? " admin-home-module-grid" : ""}`}>
-        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol">◉</span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, usuarios, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
+        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol">◉</span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
         {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol">₱</span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
         {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol">↗</span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
         {isAdmin && <a className="module-card studio-module" href="/admin/studio"><span className="module-symbol">✎</span><span className="module-tag">HERRAMIENTAS DE CONTENIDO</span><h2>Orbital Studio</h2><p>Importá archivos, organizá el contenido y prepará guías visuales para Wallet o Pay.</p><span className="module-cta">Abrir constructor <b>→</b></span></a>}
         {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol">✦</span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá por separado el logo y la apariencia de Orbital Wallet y Orbital Pay.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
+        {isAdmin && <a className="module-card users-module" href="/admin/usuarios"><span className="module-symbol">♙</span><span className="module-tag">CUENTAS Y PERMISOS</span><h2>Usuarios y acceso</h2><p>Creá usuarios, asigná módulos y administrá contraseñas, roles y estado de acceso.</p><span className="module-cta">Administrar usuarios <b>→</b></span></a>}
         {!projects.length && <p className="module-access-empty">Tu cuenta no tiene módulos habilitados. Contactá a un administrador.</p>}
       </div>
     </main>
@@ -1075,6 +1051,8 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [generatedPassword, setGeneratedPassword] = useState("");
   const [generatedRole, setGeneratedRole] = useState(AGENT_ROLE);
   const [adminUsers, setAdminUsers] = useState(() => leerUsuariosAdmin());
+  const [sessionHistory, setSessionHistory] = useState([]);
+  const [sessionHistoryError, setSessionHistoryError] = useState("");
   const [generatedProjects, setGeneratedProjects] = useState(["wallet", "pay"]);
   const [savingUserChanges, setSavingUserChanges] = useState(false);
   const [userChangesPending, setUserChangesPending] = useState(false);
@@ -1090,6 +1068,21 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   useEffect(() => {
     if (authenticated) obtenerUsuariosAdmin().then(setAdminUsers).catch(() => null);
   }, [authenticated]);
+  useEffect(() => {
+    if (!authenticated || adminSection !== "password") return undefined;
+    let cancelled = false;
+    const loadSessionHistory = async () => {
+      try {
+        const response = await fetch("/api/admin/users/session-history", { cache: "no-cache" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "No se pudo cargar el historial de sesiones.");
+        if (!cancelled) { setSessionHistory(Array.isArray(result) ? result : []); setSessionHistoryError(""); }
+      } catch (error) { if (!cancelled) setSessionHistoryError(error.message); }
+    };
+    loadSessionHistory();
+    const timer = window.setInterval(loadSessionHistory, 15000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [authenticated, adminSection]);
   useSharedPolling(() => {
     if (authenticated && !userChangesPending && !savingUserChanges && !temporaryPassword && !savingPasswordReset) return obtenerUsuariosAdmin().then(setAdminUsers);
     return undefined;
@@ -1119,7 +1112,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
         setAuthError("Este usuario no tiene acceso al panel de administración.");
         return;
       }
-      window.location.assign("/admin");
+      window.location.assign(window.location.pathname === "/admin/usuarios" ? "/admin/usuarios" : "/admin");
     } catch {
       setAuthError("No se pudo conectar con el servidor de acceso.");
     }
@@ -1373,6 +1366,20 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     setContentDraft((draft) => ({ ...draft, [field]: value }));
   };
 
+  const removeFixedLink = (kind) => {
+    const fields = kind === "faq"
+      ? ["faqLinkTitle", "faqLinkText", "faqUrl"]
+      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl"];
+    setContentDraft((draft) => Object.fromEntries([...Object.entries(draft), ...fields.map((field) => [field, ""])]));
+  };
+
+  const restoreFixedLink = (kind) => {
+    const fields = kind === "faq"
+      ? ["faqLinkTitle", "faqLinkText", "faqUrl"]
+      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl"];
+    setContentDraft((draft) => ({ ...draft, ...Object.fromEntries(fields.map((field) => [field, configuracionInicial[field]])) }));
+  };
+
   const importDocuments = async (event) => {
     event.preventDefault();
     if (!documentImport.title.trim() || (!documentImport.url.trim() && !documentImport.file)) return;
@@ -1448,7 +1455,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   };
 
   const deleteCategory = (index) => {
-    if (contentDraft.categories.length <= 1 || !window.confirm("¿Eliminar esta categoría?")) {
+    if (!window.confirm("¿Eliminar esta categoría y los documentos asociados?")) {
       return;
     }
 
@@ -1458,13 +1465,29 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     }));
   };
 
+  const addProcess = () => {
+    setContentDraft((draft) => ({
+      ...draft,
+      processes: [...(draft.processes || []), { title: "", category: "", url: "" }],
+    }));
+  };
+
+  const deleteProcess = (index) => {
+    const process = contentDraft.processes[index];
+    if (!window.confirm(`¿Eliminar el proceso${process?.title ? ` “${process.title}”` : ""}?`)) return;
+    setContentDraft((draft) => ({
+      ...draft,
+      processes: draft.processes.filter((_, processIndex) => processIndex !== index),
+    }));
+  };
+
   if (!authenticated) {
     return (
       <div className="app" style={getBrandStyles(content)}>
-        <Header content={content} />
+        <Header content={adminSection === "password" ? { ...content, headerSubtitle: "Gestión de usuarios · Plataforma Orbital" } : content} />
         <main className="admin-page">
           <form className="admin-form admin-login" onSubmit={authenticate}>
-            <h1>Admin - Orbital Wallet</h1>
+            <h1>{adminSection === "password" ? "Administración de usuarios" : "Admin - Orbital Wallet"}</h1>
             <p>Acceso exclusivo para el administrador.</p>
             <label>
               Usuario
@@ -1484,9 +1507,9 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
 
   return (
     <div className="app" style={getBrandStyles(content)}>
-      <Header content={content} admin username={sessionUsername} />
+      <Header content={adminSection === "password" ? { ...content, headerSubtitle: "Gestión de usuarios · Plataforma Orbital" } : content} admin username={sessionUsername} />
       <main className="admin-page">
-        {adminSection && <NavigationLinks admin backHref={project === "pay" ? "/admin/pay" : "/admin/wallet"} />}
+        {adminSection && <NavigationLinks admin backHref={adminSection === "password" ? "/admin" : project === "pay" ? "/admin/pay" : "/admin/wallet"} />}
         {!adminSection ? (
           <section className="admin-menu">
             <nav className="pay-nav wallet-module-nav"><a className="module-switch-link" href="/admin"><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ADMINISTRACIÓN / ORBITAL WALLET</span></nav>
@@ -1620,6 +1643,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                   <small className={usuario.locked ? "admin-user-locked" : "admin-user-unlocked"}>
                     {usuario.blockedByAdmin ? "Bloqueado manualmente por administración" : usuario.role === ADMIN_ROLE ? "Acceso activo · sin bloqueo por intentos fallidos" : usuario.locked ? "Bloqueado por intentos fallidos" : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos`}
                   </small>
+                  {(() => { const latestSession = sessionHistory.find((entry) => entry.username === usuario.username); return latestSession && <small className="admin-user-session-summary">Último ingreso: {formatSessionTimestamp(latestSession.loginAt)} · Última salida: {formatSessionTimestamp(latestSession.logoutAt)}</small>; })()}
                   {usuario.role === AGENT_ROLE && <fieldset className="admin-user-projects">
                     <legend>Módulos habilitados</legend>
                     <label><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes("wallet")} onChange={(event) => updateUserProjects(usuario.username, "wallet", event.target.checked)} /> Orbital Wallet</label>
@@ -1638,6 +1662,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               </div>
             ))}
           </div>
+          <section className="admin-session-history" aria-labelledby="admin-session-history-title">
+            <div className="admin-session-history-heading"><div><h3 id="admin-session-history-title">Registro de sesiones</h3><p>Inicios y cierres de sesión por usuario, en horario de Paraguay.</p></div><span>{sessionHistory.length} registros</span></div>
+            {sessionHistoryError && <p className="admin-session-history-error" role="alert">{sessionHistoryError}</p>}
+            {sessionHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Ingreso</th><th>Salida</th><th>Estado</th></tr></thead><tbody>{sessionHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.displayName}<small>{entry.username}</small></td><td>{entry.role === ADMIN_ROLE ? "Administrador" : "Agente"}</td><td>{formatSessionTimestamp(entry.loginAt)}</td><td>{formatSessionTimestamp(entry.logoutAt)}</td><td><span className={entry.logoutAt ? "admin-session-ended" : "admin-session-active"}>{entry.logoutAt ? (entry.logoutReason || "Cerrada") : "Activa"}</span></td></tr>)}</tbody></table></div> : !sessionHistoryError && <p className="admin-session-history-empty">Todavía no hay sesiones registradas.</p>}
+          </section>
           <form className="create-user-form" onSubmit={createUser}>
             <h3>Crear nuevo usuario</h3>
             <div className="admin-fields">
@@ -1724,14 +1753,23 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             </details>}
 
             {activeContentView === "links" && <details open className="admin-editor-section">
-              <summary><span><strong>Enlaces y preguntas frecuentes</strong><small>Direcciones y contenido integrado</small></span><span className="admin-editor-section-count">3 opciones</span></summary>
+              <summary><span><strong>Enlaces y preguntas frecuentes</strong><small>Direcciones y contenido integrado</small></span><span className="admin-editor-section-count">{1 + Number(Boolean(contentDraft.faqLinkTitle)) + Number(Boolean(contentDraft.suggestionsLinkTitle))} opciones</span></summary>
               <div className="admin-editor-section-body">
-              {["faqUrl", "suggestionsUrl"].map((field) => (
-                <label key={field}>
-                  {field === "faqUrl" ? "Enlace de preguntas frecuentes" : "Enlace del formulario de sugerencias"}
-                  <input type="url" value={contentDraft[field] || ""} onChange={(event) => updateContentField(field, event.target.value)} />
-                </label>
-              ))}
+              {contentDraft.faqLinkTitle ? <div className="admin-fixed-link-editor">
+                <strong>Preguntas frecuentes</strong>
+                <label>Nombre del enlace<input value={contentDraft.faqLinkTitle || ""} onChange={(event) => updateContentField("faqLinkTitle", event.target.value)} /></label>
+                <label>Descripción<input value={contentDraft.faqLinkText || ""} onChange={(event) => updateContentField("faqLinkText", event.target.value)} /></label>
+                <label>URL de origen<input type="url" value={contentDraft.faqUrl || ""} onChange={(event) => updateContentField("faqUrl", event.target.value)} /></label>
+                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("faq")}>Eliminar enlace</button>
+              </div> : <button className="editor-add-button" type="button" onClick={() => restoreFixedLink("faq")}>+ Agregar enlace de preguntas frecuentes</button>}
+
+              {contentDraft.suggestionsLinkTitle ? <div className="admin-fixed-link-editor">
+                <strong>Formulario de sugerencias</strong>
+                <label>Nombre del enlace<input value={contentDraft.suggestionsLinkTitle || ""} onChange={(event) => updateContentField("suggestionsLinkTitle", event.target.value)} /></label>
+                <label>Descripción<input value={contentDraft.suggestionsLinkText || ""} onChange={(event) => updateContentField("suggestionsLinkText", event.target.value)} /></label>
+                <label>URL del formulario<input type="url" value={contentDraft.suggestionsUrl || ""} onChange={(event) => updateContentField("suggestionsUrl", event.target.value)} /></label>
+                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("suggestions")}>Eliminar enlace</button>
+              </div> : <button className="editor-add-button" type="button" onClick={() => restoreFixedLink("suggestions")}>+ Agregar enlace de sugerencias</button>}
 
               <label>
                 Contenido integrado de preguntas frecuentes (Markdown)
@@ -1811,11 +1849,13 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               <div className="admin-editor-section-body">
               {contentDraft.processes.map((proceso, index) => (
                 <div className="editor-row editor-process-row" key={`process-${index}`}>
-                  <input aria-label="Título del proceso" value={proceso.title} onChange={(event) => updateListItem("processes", index, "title", event.target.value)} />
-                  <input aria-label="Categoría del proceso" value={proceso.category} onChange={(event) => updateListItem("processes", index, "category", event.target.value)} />
-                  <input aria-label="Enlace del proceso" type="url" value={proceso.url} onChange={(event) => updateListItem("processes", index, "url", event.target.value)} />
+                  <input aria-label="Título del proceso" placeholder="Título" value={proceso.title} onChange={(event) => updateListItem("processes", index, "title", event.target.value)} />
+                  <input aria-label="Categoría del proceso" placeholder="Categoría" value={proceso.category} onChange={(event) => updateListItem("processes", index, "category", event.target.value)} />
+                  <input aria-label="Enlace del proceso" placeholder="https://..." type="url" value={proceso.url} onChange={(event) => updateListItem("processes", index, "url", event.target.value)} />
+                  <button className="editor-delete-button" type="button" onClick={() => deleteProcess(index)}>Eliminar</button>
                 </div>
               ))}
+              <button className="editor-add-button" type="button" onClick={addProcess}>+ Agregar proceso</button>
               </div>
             </details>}
 
@@ -2052,6 +2092,13 @@ function App() {
     return <Suspense fallback={<div className="app" style={getBrandStyles(content)} />}><AdminStudioPage content={content} getBrandStyles={getBrandStyles} Header={Header} onSaveContent={guardarYActualizarContenido} /></Suspense>;
   }
 
+  if (ruta === "admin/usuarios") {
+    if (leerSesionAdmin() && leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <AdminPage key={adminContentRevision} adminSection="password" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
+  }
+
+  if (ruta === "admin/password") return <AdminAccessRedirect target="/admin/usuarios" />;
+
   if (ruta === "admin") {
     if (!leerSesionAdmin()) return <AdminPage key={adminContentRevision} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
@@ -2254,7 +2301,7 @@ function App() {
           <span className="orbital-simulator-entry-icon">▣</span><span><small>EXPLORÁ LA APLICACIÓN</small><strong>Simulador Orbital Wallet App</strong><em>Vista interactiva de referencia para iOS y Android</em></span><b>↗</b>
         </a>
 
-        <section className="categories">
+        {content.categories.length > 0 && <section className="categories">
           {content.categories.map((categoria) => (
             <article className="category-card" key={categoria.title}>
               <div className="category-icon">
@@ -2266,9 +2313,9 @@ function App() {
               <a className="category-link" href={`/${categoria.target}`}>Ver procesos →</a>
             </article>
           ))}
-        </section>
+        </section>}
 
-        <section className="frequent">
+        {content.processes.length > 0 && <section className="frequent">
           <div className="section-heading">
             <h2>{content.popularTitle}</h2>
             <p>{content.popularDescription}</p>
@@ -2295,9 +2342,9 @@ function App() {
               );
             })}
           </div>
-        </section>
+        </section>}
 
-        <section className="frequent faq-section">
+        {content.faqLinkTitle && <section className="frequent faq-section">
           <div className="section-heading">
             <h2>{content.faqTitle}</h2>
             <p>{content.faqDescription}</p>
@@ -2315,9 +2362,9 @@ function App() {
               </div>
             </a>
           </div>
-        </section>
+        </section>}
 
-        <section className="frequent faq-section">
+        {content.suggestionsLinkTitle && content.suggestionsUrl && <section className="frequent faq-section">
           <div className="section-heading">
             <h2>{content.suggestionsTitle}</h2>
             <p>{content.suggestionsDescription}</p>
@@ -2337,7 +2384,7 @@ function App() {
               </div>
             </a>
           </div>
-        </section>
+        </section>}
 
       </main>
       <Footer content={content} />
