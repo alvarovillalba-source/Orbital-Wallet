@@ -90,7 +90,10 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           };
           const targetCategory = portalContent.categories.find((item) => item.id === data.categoryTarget);
           if (!targetCategory) throw new Error(`La sección elegida ya no está disponible en ${portal.name}. Actualizá Orbital Studio e intentá de nuevo.`);
-          const updatedPortal = { ...savedPortal, content: { ...portalContent, categories: portalContent.categories.map((item) => item.id === data.categoryTarget ? { ...item, documents: [...item.documents, { id: crypto.randomUUID(), title: String(data.title).trim(), url: "", content: contentHtml }] } : item) } };
+          const htmlResponse = await fetch("/api/documentos/guardar-html", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryTarget: data.categoryTarget, title: String(data.title).trim(), html }) });
+          const htmlResult = await htmlResponse.json();
+          if (!htmlResponse.ok) throw new Error(htmlResult.error || `No se pudo preparar el HTML para ${portal.name}.`);
+          const updatedPortal = { ...savedPortal, content: { ...portalContent, categories: portalContent.categories.map((item) => item.id === data.categoryTarget ? { ...item, documents: [...item.documents, { id: crypto.randomUUID(), title: String(data.title).trim(), url: "", content: contentHtml, originalHtmlUrl: htmlResult.originalHtmlUrl }] } : item) } };
           const saved = await fetch(`/api/modulo?id=${encodeURIComponent(portal.id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updatedPortal) });
           const result = await saved.json();
           if (!saved.ok) throw new Error(result.error || `No se pudo publicar el documento en ${portal.name}.`);
