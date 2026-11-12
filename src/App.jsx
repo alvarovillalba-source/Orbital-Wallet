@@ -620,7 +620,16 @@ function Header({ content, username = "" }) {
   const isModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
   const moduleHref = isAdminMode ? "/admin" : "/modulos";
   const theme = "dark";
-  const isWalletModule = (currentPath === "/" && Boolean(activeUsername))
+  const currentRoute = currentPath.replace(/^\/+|\/+$/g, "");
+  const isWalletCategory = content.categories?.some((category) => category.target === currentRoute);
+  const isPayRoute = currentPath === "/orbital-pay"
+    || currentPath.startsWith("/orbital-pay/")
+    || currentPath === "/admin/pay"
+    || currentPath.startsWith("/admin/pay/")
+    || currentPath === "/admin/identidad-visual/pay"
+    || currentPath.startsWith("/admin/identidad-visual/pay/");
+  const isWalletModule = !isPayRoute && (isWalletCategory
+    || (currentPath === "/" && Boolean(activeUsername))
     || currentPath === "/admin/wallet"
     || currentPath === "/admin/contenido"
     || currentPath === "/admin/nuevo"
@@ -629,9 +638,9 @@ function Header({ content, username = "" }) {
     || currentPath === "/simulador-orbital-wallet-app"
     || currentPath.startsWith("/admin/documento/")
     || currentPath.startsWith("/documentos/")
-    || currentPath.startsWith("/comunicados");
+    || currentPath.startsWith("/comunicados"));
   const sharedSolutionsLogo = content.payLogoUrl || "/orbital-solutions-transparent.png";
-  const configuredLogo = isWalletModule && !currentPath.includes("pay") ? content.logoUrl : sharedSolutionsLogo;
+  const configuredLogo = isWalletModule ? content.logoUrl : sharedSolutionsLogo;
   const activeLogo = configuredLogo || logo;
 
   useLayoutEffect(() => {
