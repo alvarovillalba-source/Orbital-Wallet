@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Color } from "@tiptap/extension-color";
@@ -133,6 +133,8 @@ export default function DocumentRichEditor({ document, category, content, getBra
   const [draft, setDraft] = useState(() => ({ ...document, content: documentoAHtml(document.content) }));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
+  const [loadingSource, setLoadingSource] = useState(false);
+  const sourceFileRef = useRef(null);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" } } }),
@@ -240,6 +242,44 @@ export default function DocumentRichEditor({ document, category, content, getBra
     }
   };
 
+  const applyImportedHtml = (html) => {
+    const safeHtml = DOMPurify.sanitize(html, { ADD_ATTR: ["style", "class"] });
+    const parsed = new DOMParser().parseFromString(safeHtml, "text/html");
+    const bodyHtml = parsed.body.innerHTML || safeHtml;
+    editor?.commands.setContent(bodyHtml);
+    setDraft((current) => ({ ...current, content: bodyHtml }));
+  };
+
+  const loadFromUrl = async () => {
+    const url = String(draft.url || "").trim();
+    if (!url) { setStatus("Ingresá una URL para cargar el documento."); return; }
+    if (/^file:\/\//i.test(url)) { setStatus("Para archivos de tu equipo, elegí ‘Importar archivo local’."); return; }
+    setLoadingSource(true); setStatus("Cargando contenido desde la URL…");
+    try {
+      const response = await fetch("/api/documentos/cargar-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo cargar la URL.");
+      applyImportedHtml(result.html);
+      setStatus("Contenido importado. Guardá el documento para conservarlo.");
+    } catch (error) { setStatus(error.message || "No se pudo cargar la URL."); }
+    finally { setLoadingSource(false); }
+  };
+
+  const loadLocalFile = (file) => {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) { setStatus("El archivo no puede superar los 50 MB."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const html = /<html\b/i.test(raw) ? raw : `<p>${raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")).join("</p><p>")}</p>`;
+      applyImportedHtml(html);
+      setDraft((current) => ({ ...current, url: file.name }));
+      setStatus("Archivo importado. Guardá el documento para conservarlo.");
+    };
+    reader.onerror = () => setStatus("No se pudo leer el archivo local.");
+    reader.readAsText(file);
+  };
+
   return (
     <div className="app" style={getBrandStyles(content)}>
       <Header content={content} />
@@ -272,8 +312,9 @@ export default function DocumentRichEditor({ document, category, content, getBra
               </label>
               <label>
                 Enlace original
-                <input type="url" value={draft.url || ""} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} />
+                <input type="text" placeholder="https://…" value={draft.url || ""} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} />
               </label>
+              <div className="document-source-actions"><button type="button" disabled={loadingSource || !editor} onClick={loadFromUrl}>{loadingSource ? "Cargando…" : "Importar URL"}</button><button type="button" disabled={loadingSource || !editor} onClick={() => sourceFileRef.current?.click()}>Importar archivo local</button><input ref={sourceFileRef} type="file" accept=".html,.htm,.txt,text/html,text/plain" onChange={(event) => { loadLocalFile(event.target.files?.[0]); event.target.value = ""; }} /></div>
             </div>
             <div className="admin-document-markdown-field">
               <label>Contenido del documento</label>

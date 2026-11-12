@@ -273,11 +273,11 @@ function documentoHtmlCompleto(content, title) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>body{margin:0;background:#100d13;color:#f5edf1;font-family:Arial,sans-serif;line-height:1.65}.orbital-import-wrap{max-width:1120px;margin:0 auto;padding:36px 28px 72px}h1,h2,h3{line-height:1.3}img{max-width:100%;height:auto;object-fit:contain}a{color:#ff748a}table{max-width:100%;border-collapse:collapse}td,th{padding:8px;border:1px solid #594452}@media(max-width:700px){.orbital-import-wrap{padding:22px 16px 48px}}</style></head><body><main class="orbital-import-wrap">${source}</main></body></html>`
 }
 
-function guardarHtmlImportado(categoryTarget, title, html) {
+function guardarHtmlImportado(categoryTarget, title, html, preserveHtml = false) {
   const safeFileKey = createHash('sha256').update(`${categoryTarget}:${title}:${html}`).digest('hex').slice(0, 24)
   const importDirectory = path.resolve(process.cwd(), 'public', 'document-assets', 'importados')
   fs.mkdirSync(importDirectory, { recursive: true })
-  fs.writeFileSync(path.join(importDirectory, `${safeFileKey}.html`), htmlSoloLectura(html))
+  fs.writeFileSync(path.join(importDirectory, `${safeFileKey}.html`), preserveHtml ? String(html) : htmlSoloLectura(html))
   return `/document-assets/importados/${safeFileKey}.html`
 }
 
@@ -826,7 +826,7 @@ function comunicadosApi() {
           const input = await readRequestBody(request)
           if (!verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
           const guides = input.guides
-          if (!Array.isArray(guides) || guides.length > 500 || guides.some((guide) => !guide || typeof guide.id !== 'string' || typeof guide.title !== 'string' || !guide.title.trim() || guide.title.length > 200 || typeof guide.kind !== 'string' || typeof guide.description !== 'string' || guide.description.length > 5000 || !Array.isArray(guide.steps) || guide.steps.length > 100 || guide.steps.some((step) => typeof step !== 'string' || step.length > 2000) || typeof (guide.content || '') !== 'string' || (guide.content || '').length > 100000 || (guide.htmlDocument && (typeof guide.htmlDocument !== 'string' || guide.htmlDocument.length > 2 * 1024 * 1024)) || (guide.sourceUrl && (typeof guide.sourceUrl !== 'string' || guide.sourceUrl.length > 4000 || !/^https:\/\//i.test(guide.sourceUrl))) || (guide.attachment && typeof guide.attachment.url !== 'string'))) return sendJson(response, 400, { error: 'Revisá los campos de las guías antes de guardar.' })
+          if (!Array.isArray(guides) || guides.length > 500 || guides.some((guide) => !guide || typeof guide.id !== 'string' || typeof guide.title !== 'string' || !guide.title.trim() || guide.title.length > 200 || typeof guide.kind !== 'string' || typeof guide.description !== 'string' || guide.description.length > 5000 || !Array.isArray(guide.steps) || guide.steps.length > 100 || guide.steps.some((step) => typeof step !== 'string' || step.length > 2000) || typeof (guide.content || '') !== 'string' || (guide.content || '').length > 100000 || (guide.htmlDocument && (typeof guide.htmlDocument !== 'string' || Buffer.byteLength(guide.htmlDocument, 'utf8') > 50 * 1024 * 1024)) || (guide.sourceUrl && (typeof guide.sourceUrl !== 'string' || guide.sourceUrl.length > 4000 || !/^https:\/\//i.test(guide.sourceUrl))) || (guide.attachment && typeof guide.attachment.url !== 'string'))) return sendJson(response, 400, { error: 'Revisá los campos de las guías antes de guardar.' })
           const previousGuides = JSON.parse(fs.readFileSync(payGuidesFile, 'utf8'))
           fs.writeFileSync(payGuidesFile, JSON.stringify(guides, null, 2))
           recordGuideChanges(previousGuides, guides, actor)
@@ -1271,7 +1271,7 @@ function comunicadosApi() {
             }
           }
           content = documentoHtmlCompleto(content, title)
-          input.originalHtmlUrl = guardarHtmlImportado(category.target, title, content)
+          input.originalHtmlUrl = guardarHtmlImportado(category.target, title, content, Boolean(input.preserveHtml))
           const document = { icon: '📄', title, url: sourceUrl, content, ...(input.originalHtmlUrl ? { originalHtmlUrl: input.originalHtmlUrl } : {}) }
           category.documents = [...(category.documents || []), document]
           fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
@@ -1293,10 +1293,35 @@ function comunicadosApi() {
           const html = String(input.html || '')
           if (!categoryTarget || !title || !/<html\b/i.test(html)) return sendJson(response, 400, { error: 'El documento HTML no es válido.' })
           if (Buffer.byteLength(html, 'utf8') > 50 * 1024 * 1024) return sendJson(response, 413, { error: 'El documento no puede superar 50 MB.' })
-          const originalHtmlUrl = guardarHtmlImportado(categoryTarget, title, html)
+          const originalHtmlUrl = guardarHtmlImportado(categoryTarget, title, html, Boolean(input.preserveHtml))
           return sendJson(response, 200, { originalHtmlUrl })
         } catch (error) {
           return sendJson(response, 400, { error: error.message || 'No se pudo preparar el documento.' })
+        }
+      })
+
+      server.middlewares.use('/api/documentos/cargar-url', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        try {
+          const input = await readRequestBody(request)
+          let url = await validarUrlImportable(String(input.url || ''))
+          let result
+          for (let redirect = 0; redirect <= 5; redirect += 1) {
+            result = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(25000), headers: { Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9' } })
+            if (![301, 302, 303, 307, 308].includes(result.status)) break
+            const location = result.headers.get('location')
+            if (!location || redirect === 5) throw new Error('El enlace tiene demasiadas redirecciones o no se pudo abrir.')
+            url = await validarUrlImportable(new URL(location, url).toString())
+          }
+          if (!result?.ok) throw new Error(`No se pudo abrir el enlace (respuesta ${result?.status || 'desconocida'}).`)
+          if (!/text\/(html|plain)|application\/(xhtml\+xml)/i.test(result.headers.get('content-type') || '')) throw new Error('El enlace no contiene una página HTML o texto compatible.')
+          if (Number(result.headers.get('content-length') || 0) > 50 * 1024 * 1024) throw new Error('El documento supera el límite de 50 MB.')
+          const html = await result.text()
+          if (!html.trim() || Buffer.byteLength(html, 'utf8') > 50 * 1024 * 1024) throw new Error('El documento está vacío o supera 50 MB.')
+          return sendJson(response, 200, { html })
+        } catch (error) {
+          return sendJson(response, 400, { error: error.message || 'No se pudo cargar el enlace.' })
         }
       })
 

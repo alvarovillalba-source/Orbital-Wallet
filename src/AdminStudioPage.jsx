@@ -60,7 +60,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
         if (data.destination === "wallet") {
           const imported = await fetch("/api/documentos/importar-individual", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title: data.title, categoryTarget: data.categoryTarget, fileName: "orbital-studio.html", content: html, config: content, password }),
+            body: JSON.stringify({ title: data.title, categoryTarget: data.categoryTarget, fileName: "orbital-studio.html", content: html, preserveHtml: Boolean(data.preserveHtml), config: content, password }),
           });
           const result = await imported.json();
           if (!imported.ok) throw new Error(result.error || "No se pudo publicar el documento en Wallet.");
@@ -70,7 +70,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           const listed = await fetch("/api/pay/guias", { cache: "no-cache" });
           if (!listed.ok) throw new Error("No se pudo cargar la lista de guías de Pay.");
           const guides = await listed.json();
-          const guide = { id: crypto.randomUUID(), title: String(data.title).trim(), kind: String(data.kind || "Documentación"), description: String(data.description || ""), steps: [], content: contentHtml, updatedAt: new Date().toISOString() };
+          const guide = { id: crypto.randomUUID(), title: String(data.title).trim(), kind: String(data.kind || "Documentación"), description: String(data.description || ""), steps: [], content: contentHtml, ...(data.preserveHtml ? { htmlDocument: html } : {}), updatedAt: new Date().toISOString() };
           const saved = await fetch("/api/pay/guias", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guides: [...guides, guide], password }) });
           const result = await saved.json();
           if (!saved.ok) throw new Error(result.error || "No se pudo publicar la guía en Pay.");
@@ -90,7 +90,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           };
           const targetCategory = portalContent.categories.find((item) => item.id === data.categoryTarget);
           if (!targetCategory) throw new Error(`La sección elegida ya no está disponible en ${portal.name}. Actualizá Orbital Studio e intentá de nuevo.`);
-          const htmlResponse = await fetch("/api/documentos/guardar-html", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryTarget: data.categoryTarget, title: String(data.title).trim(), html }) });
+          const htmlResponse = await fetch("/api/documentos/guardar-html", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryTarget: data.categoryTarget, title: String(data.title).trim(), html, preserveHtml: Boolean(data.preserveHtml) }) });
           const htmlResult = await htmlResponse.json();
           if (!htmlResponse.ok) throw new Error(htmlResult.error || `No se pudo preparar el HTML para ${portal.name}.`);
           const updatedPortal = { ...savedPortal, content: { ...portalContent, categories: portalContent.categories.map((item) => item.id === data.categoryTarget ? { ...item, documents: [...item.documents, { id: crypto.randomUUID(), title: String(data.title).trim(), url: "", content: contentHtml, originalHtmlUrl: htmlResult.originalHtmlUrl }] } : item) } };
@@ -140,6 +140,21 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
 }
 
 async function uploadInlineImages(html, fragment = false, adminPassword = "") {
+  if (!/\bsrc\s*=["']data:image\//i.test(html)) return html;
+  const inlineSources = [...html.matchAll(/(\bsrc\s*=\s*)(["'])(data:image\/(?:png|jpeg|webp|gif);base64,[\s\S]*?)\2/gi)];
+  if (inlineSources.length) {
+    let preservedHtml = html;
+    for (const match of inlineSources) {
+      const response = await fetch(match[3]);
+      const file = await response.blob();
+      if (file.size > 12 * 1024 * 1024) throw new Error("Una imagen integrada supera los 12 MB.");
+      const uploaded = await fetch("/api/documentos/imagen", { method: "POST", headers: { "Content-Type": file.type, ...(adminPassword ? { "X-Admin-Password": encodeURIComponent(adminPassword) } : {}) }, body: file });
+      const result = await uploaded.json();
+      if (!uploaded.ok) throw new Error(result.error || "No se pudo guardar una imagen.");
+      preservedHtml = preservedHtml.replace(match[0], `${match[1]}${match[2]}${result.url}${match[2]}`);
+    }
+    return preservedHtml;
+  }
   const parsed = new DOMParser().parseFromString(html, "text/html");
   for (const image of parsed.querySelectorAll("img[src^='data:image/']")) {
     const response = await fetch(image.src);

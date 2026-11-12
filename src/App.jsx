@@ -1,6 +1,6 @@
 import "./App.css";
 import logo from "./assets/OrbitalWallet.webp";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { documentoAHtml } from "./documentContent";
 import CommunicationEditor from "./CommunicationEditor";
@@ -95,8 +95,14 @@ function PortalDirectory({ project, manage = false }) {
 }
 
 const portalIconOptions = [
-  ["folder", "Carpeta"], ["user", "Cliente"], ["wallet", "Operaciones"], ["shield", "Seguridad"],
-  ["book", "Guía"], ["sparkles", "Destacado"], ["settings", "Herramientas"], ["chart", "Reportes"],
+  // Operaciones y finanzas
+  ["wallet", "Billetera"], ["card", "Tarjeta"], ["coins", "Monedas"], ["bank", "Banco"], ["cash", "Efectivo"], ["receipt", "Recibo"], ["transfer", "Transferencia"], ["chart", "Gráfico"], ["trend", "Tendencia"], ["calculator", "Calculadora"], ["piggy", "Ahorro"], ["safe", "Caja fuerte"], ["invoice", "Factura"], ["percent", "Porcentaje"],
+  // Personas y acceso
+  ["user", "Cliente"], ["users", "Equipo"], ["userplus", "Nuevo cliente"], ["badge", "Identificación"], ["shield", "Seguridad"], ["lock", "Acceso seguro"], ["key", "Contraseña"], ["fingerprint", "Huella"], ["eye", "Verificación"], ["heart", "Favorito"], ["star", "Destacado"], ["handshake", "Acuerdo"],
+  // Contenido y comunicación
+  ["folder", "Carpeta"], ["document", "Documento"], ["book", "Guía"], ["clipboard", "Lista"], ["message", "Mensajes"], ["chat", "Conversación"], ["megaphone", "Comunicado"], ["bell", "Notificación"], ["mail", "Correo"], ["calendar", "Calendario"], ["link", "Enlace"], ["image", "Imagen"], ["video", "Video"], ["download", "Descarga"],
+  // Herramientas, gestión e ideas
+  ["settings", "Herramientas"], ["building", "Empresa"], ["support", "Soporte"], ["clock", "Historial"], ["sparkles", "Ideas"], ["target", "Objetivo"], ["rocket", "Lanzamiento"], ["globe", "Mundo"], ["map", "Ubicación"], ["search", "Búsqueda"], ["tag", "Etiqueta"], ["briefcase", "Trabajo"], ["truck", "Entrega"], ["check", "Completado"], ["warning", "Atención"], ["fire", "Prioridad"], ["lightning", "Rápido"], ["puzzle", "Integración"], ["database", "Datos"], ["cloud", "Nube"], ["mobile", "Celular"], ["headphones", "Audio"], ["gift", "Beneficio"], ["trophy", "Logro"],
 ];
 
 function PortalIcon({ name = "folder", className = "" }) {
@@ -112,8 +118,79 @@ function PortalIcon({ name = "folder", className = "" }) {
     document: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v5h5M9 12h6m-6 4h6" /></>,
     link: <><path d="M10 13a5 5 0 0 0 7.1 0l2-2A5 5 0 0 0 12 4l-1.1 1.1" /><path d="M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20l1.1-1.1" /></>,
     message: <><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-3.5-.8L4 20l1.3-3.4A7.2 7.2 0 0 1 4 12c0-4.4 3.6-8 8-8s8 3.1 8 7.5Z" /><path d="M8 12h8m-8 3h5" /></>,
+    lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" /></>,
+    key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9m-4 4 2 2m-5 1 2 2" /></>,
+    card: <><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M3 10h18m-14 5h4" /></>,
+    support: <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 5 0 0 1-5 3h-1" /></>,
+    megaphone: <><path d="m3 11 17-6v14L3 13z" /><path d="M7 14 9 21h4l-2-6m9-5h2v6h-2" /></>,
+    clipboard: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2h6v2m-6 6h6m-6 4h6m-6 4h4" /></>,
+    building: <><path d="M4 21V5l8-3 8 3v16M2 21h20M8 8h1m6 0h1M8 12h1m6 0h1m-5 9v-5h2v5" /></>,
+    coins: <><ellipse cx="9" cy="6" rx="6" ry="3" /><path d="M3 6v5c0 1.7 2.7 3 6 3s6-1.3 6-3V6M3 11v5c0 1.7 2.7 3 6 3 1.2 0 2.3-.2 3.3-.5M15 10c3.3 0 6 1.3 6 3v5c0 1.7-2.7 3-6 3s-6-1.3-6-3v-1" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    bank: <><path d="m3 9 9-6 9 6M4 10h16M5 10v9m4-9v9m6-9v9m4-9v9M3 21h18" /></>,
+    cash: <><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="12" cy="12" r="3" /><path d="M7 9h.01M17 15h.01" /></>,
+    receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6m-6 4h4" /></>,
+    transfer: <><path d="M4 8h15l-3-3m4 11H5l3 3" /></>,
+    trend: <><path d="m3 17 6-6 4 3 7-8m-6 0h6v6" /></>,
+    calculator: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8v3H8zM8 14h.01m4 0h.01m4 0h.01M8 17h.01m4 0h.01m4 0h.01" /></>,
+    piggy: <><path d="M5 10a7 7 0 0 1 12-2h3v5h-2a7 7 0 0 1-6 4v3H9v-3a7 7 0 0 1-4-4H3v-3h2Z" /><path d="M15 10h.01M7 7 6 5m11 1 2-2" /></>,
+    safe: <><rect x="4" y="3" width="16" height="18" rx="2" /><rect x="7" y="6" width="10" height="12" rx="1" /><circle cx="14" cy="12" r="1" /></>,
+    invoice: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6m-6 4h3" /><path d="m14 14 2 2" /></>,
+    percent: <><circle cx="7" cy="7" r="3" /><circle cx="17" cy="17" r="3" /><path d="m19 5-14 14" /></>,
+    users: <><circle cx="9" cy="8" r="3" /><path d="M3 20c.5-3 2.5-5 6-5s5.5 2 6 5m1-12a3 3 0 0 1 0 6m1 2c2.4.5 3.7 1.8 4 4" /></>,
+    userplus: <><circle cx="9" cy="8" r="3" /><path d="M3 20c.5-3 2.5-5 6-5s5.5 2 6 5m5-11v6m-3-3h6" /></>,
+    badge: <><circle cx="12" cy="8" r="5" /><path d="m8 12-1 9 5-3 5 3-1-9" /></>,
+    fingerprint: <><path d="M12 11a3 3 0 0 0-3 3c0 3-1 5-2 7m5-13a6 6 0 0 0-6 6m6-9a9 9 0 0 0-9 9m9-3a3 3 0 0 1 3 3c0 3 .5 5 1 7m-4-7c0 2-.2 4-1 6m7-7a6 6 0 0 0-3-5" /></>,
+    eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="3" /></>,
+    heart: <><path d="M20.8 8.8c0 5-8.8 11-8.8 11s-8.8-6-8.8-11A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 8.8 2.8Z" /></>,
+    star: <><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z" /></>,
+    handshake: <><path d="m3 11 4-4 4 1 2-1 5 1 3 3-7 8-4-2-3 1-4-4zM7 7l3-3 4 2 3-1 4 3M9 13l6 5m-3-7 5 4" /></>,
+    chat: <><path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-5a7 7 0 1 1 16-5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
+    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" /></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18m-13 4h.01m4 0h.01m4 0h.01m-8 4h.01m4 0h.01" /></>,
+    image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m21 15-5-5L5 20" /></>,
+    video: <><rect x="3" y="6" width="13" height="12" rx="2" /><path d="m16 10 5-3v10l-5-3z" /></>,
+    download: <><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" /></>,
+    target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
+    rocket: <><path d="M12 15 9 12c1-5 5-8 11-9 0 6-3 10-8 11ZM9 12l-4 1-2 4 5-1m4-1 1 5 4-3v-4" /><circle cx="16" cy="8" r="1" /></>,
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" /></>,
+    map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" /></>,
+    search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
+    tag: <><path d="M20 13 13 20 3 10V4h6z" /><circle cx="7.5" cy="7.5" r="1" /></>,
+    briefcase: <><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M8 7V4h8v3M3 12h18m-11 0v2h4v-2" /></>,
+    truck: <><path d="M3 6h11v12H3zM14 10h4l3 4v4h-7" /><circle cx="7" cy="19" r="2" /><circle cx="18" cy="19" r="2" /></>,
+    check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
+    warning: <><path d="m12 3 10 18H2z" /><path d="M12 9v5m0 3h.01" /></>,
+    fire: <><path d="M12 22c5 0 8-3 8-8 0-3-2-6-5-9 0 3-1 4-2 5-1-4-4-6-4-6 0 5-5 7-5 12a8 8 0 0 0 8 6Z" /><path d="M12 22c-2 0-3-2-3-4 0-1 1-3 3-4 0 2 3 3 3 5 0 2-1 3-3 3Z" /></>,
+    lightning: <><path d="m13 2-9 12h7l-1 8 10-13h-7z" /></>,
+    puzzle: <><path d="M4 4h5a3 3 0 1 1 6 0h5v5a3 3 0 1 0 0 6v5h-5a3 3 0 1 1-6 0H4v-5a3 3 0 1 0 0-6z" /></>,
+    database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
+    cloud: <><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z" /></>,
+    mobile: <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 5h4m-3 13h2" /></>,
+    headphones: <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /></>,
+    gift: <><rect x="3" y="9" width="18" height="12" rx="1" /><path d="M2 6h20v4H2zm10 0v15m0-15H8a2 2 0 1 1 2-2z m0 2h4a2 2 0 1 0-2-2z" /></>,
+    trophy: <><path d="M8 21h8m-4-4v4M7 4h10v6a5 5 0 0 1-10 0zM7 7H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4" /></>,
   };
   return <svg className={className} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name] || icons.folder}</svg>;
+}
+
+function IconPackPicker({ value, onChange }) {
+  const groups = { 0: "Operaciones y finanzas", 14: "Personas y acceso", 26: "Contenido y comunicación", 40: "Herramientas y gestión" };
+  return <div className="icon-pack-picker" role="group" aria-label="Pack de íconos">
+    {portalIconOptions.map(([icon, label], index) => <Fragment key={icon}>{groups[index] && <h5 className="icon-pack-group-title">{groups[index]}</h5>}<button className={value === icon ? "is-selected" : ""} type="button" aria-label={label} aria-pressed={value === icon} title={label} onClick={() => onChange(icon)}><PortalIcon name={icon} /><span>{label}</span></button></Fragment>)}
+  </div>;
+}
+
+function ContentIcon({ value, fallback = "document", className = "" }) {
+  return portalIconOptions.some(([icon]) => icon === value)
+    ? <PortalIcon name={value} className={className} />
+    : value || <PortalIcon name={fallback} className={className} />;
+}
+
+function IconAssignment({ label, value, onChange, fallback = "document" }) {
+  const selectedIcon = portalIconOptions.some(([icon]) => icon === value) ? value : fallback;
+  return <details className="identity-icon-assignment"><summary><ContentIcon value={value} fallback={fallback} />{label}</summary><IconPackPicker value={selectedIcon} onChange={onChange} /></details>;
 }
 
 function categoryIcon(category, index = 0) {
@@ -367,12 +444,14 @@ const configuracionInicial = {
   faqDescription: "Consultá las respuestas a las preguntas más habituales del equipo.",
   faqLinkTitle: "Preguntas frecuentes",
   faqLinkText: "Consultar documentación →",
+  faqIcon: "support",
   faqUrl: "https://docs.google.com/document/d/1B9Ok1MzBvZKjzPg7hRkLyQGoFPHmBASRWv_NWv4bPGE/edit?tab=t.0",
   faqContent: "",
   suggestionsTitle: "Sugerencias",
   suggestionsDescription: "Ayudanos a mejorar el manual compartiendo tus ideas y propuestas.",
   suggestionsLinkTitle: "Enviar una sugerencia",
   suggestionsLinkText: "Abrir formulario →",
+  suggestionsIcon: "sparkles",
   suggestionsUrl: "https://docs.google.com/forms/d/e/1FAIpQLSfODSKkrw6Pj0llPeG1H6a5OB9EBdxnpEMpY5dn_1MHOLm0yw/viewform?usp=preview",
   footerBrand: "ORBITAL WALLET",
   footerNote: "Uso Interno - Desarrollado por Alvaro Villalba",
@@ -707,7 +786,7 @@ function DocumentPage({ document, category, content }) {
         <NavigationLinks backHref={category?.target ? `/${category.target}` : "/"} />
         <article className="integrated-document">
           <header className="integrated-document-header">
-            <div className="integrated-document-icon">{document.icon || "📄"}</div>
+            <div className="integrated-document-icon"><ContentIcon value={document.icon} /></div>
             <div>
               {category && <small>{category.title}</small>}
               <h1>{document.title}</h1>
@@ -752,7 +831,7 @@ function CategoryPage({ category, categoryContent, onConsultation, content }) {
         <NavigationLinks backHref="/" />
         <section className="category-detail">
           <div className="category-detail-icon">
-            {categoryContent.logo ? <img src={categoryContent.logo} alt="" /> : category.icon}
+            {categoryContent.logo ? <img src={categoryContent.logo} alt="" /> : portalIconOptions.some(([value]) => value === category.icon) ? <PortalIcon name={category.icon} /> : category.icon}
           </div>
           <h1>{category.title}</h1>
           <p>{category.description}</p>
@@ -762,7 +841,7 @@ function CategoryPage({ category, categoryContent, onConsultation, content }) {
           <div className="document-list">
             {categoryContent.documents.map((document) => (
               <a className="document-link" href={getDocumentRoute(categoryContent, document)} key={document.title} onClick={() => onConsultation(document.title)}>
-                <span>{document.icon}</span>
+              <span><ContentIcon value={document.icon} /></span>
                 <div>
                   <strong>{document.title}</strong>
                   <small>{document.content ? "Leer documento →" : "Ver documento →"}</small>
@@ -862,7 +941,13 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
       }
       const usuario = result.user;
       guardarSesion(usuario);
-      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : "/modulos";
+      const safeRedirect = typeof redirectTo === "string"
+        && redirectTo.startsWith("/")
+        && !redirectTo.startsWith("//")
+        && redirectTo !== "/"
+        ? redirectTo
+        : "/modulos";
+      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : safeRedirect;
     } catch {
       setError("No se pudo conectar con el servidor de acceso.");
     }
@@ -895,7 +980,7 @@ function ModulePicker({ content, isAdmin = false }) {
   const [showPortalForm, setShowPortalForm] = useState(false);
   const [portalName, setPortalName] = useState("");
   const [portalDescription, setPortalDescription] = useState("");
-  const [portalIcon, setPortalIcon] = useState("folder");
+  const portalIcon = "folder";
   const [portalError, setPortalError] = useState("");
   const [savingPortal, setSavingPortal] = useState(false);
   useEffect(() => {
@@ -908,11 +993,16 @@ function ModulePicker({ content, isAdmin = false }) {
       const response = await fetch("/api/modulos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([...customPortals, { id: crypto.randomUUID(), name: portalName.trim(), description: portalDescription.trim(), icon: portalIcon }]) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo crear el portal.");
-      setCustomPortals(result.modules || []); setPortalName(""); setPortalDescription(""); setPortalIcon("folder"); setShowPortalForm(false);
+      setCustomPortals(result.modules || []); setPortalName(""); setPortalDescription(""); setShowPortalForm(false);
     } catch (error) { setPortalError(error.message || "No se pudo crear el portal."); }
     finally { setSavingPortal(false); }
   };
-  const projects = isAdmin ? ["wallet", "pay"] : proyectosUsuario();
+  const isAdministrator = leerRolSesionAdmin() === ADMIN_ROLE;
+  const projects = isAdmin
+    ? ["wallet", "pay"]
+    : isAdministrator
+      ? ["wallet", "pay", ...customPortals.map((portal) => portal.id)]
+      : proyectosUsuario();
   const walletHref = isAdmin ? "/admin/wallet" : "/";
   const payHref = isAdmin ? "/admin/pay" : "/orbital-pay";
   return <div className={`app${isAdmin ? " admin-home-module-picker" : ""}`} data-theme="dark" style={getBrandStyles(content)}>
@@ -920,13 +1010,13 @@ function ModulePicker({ content, isAdmin = false }) {
     <main className="module-picker">
       <div className="section-heading"><span className="pay-kicker">{isAdmin ? "CENTRO DE ADMINISTRACIÓN" : "PLATAFORMA ORBITAL"}</span><h1>{isAdmin ? "Elegí un módulo" : "¿A qué módulo querés ingresar?"}</h1><p>{isAdmin ? "Seleccioná el espacio que querés administrar." : "Elegí el espacio de trabajo que necesitás usar."}</p></div>
       <div className={`module-grid${isAdmin ? " admin-home-module-grid" : ""}`}>
-        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" /><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-32 12 12)" /></svg></span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
-        {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3" /><path d="M3.5 10h17M7 14h4" /></svg></span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
-        {customPortals.filter((portal) => isAdmin || projects.includes(portal.id)).map((portal) => <a className="module-card custom-portal-module" href={`/portal/${encodeURIComponent(portal.id)}`} key={portal.id}><span className="module-symbol"><PortalIcon name={portal.icon || "folder"} /></span><span className="module-tag">PORTAL DE TRABAJO</span><h2>{portal.name}</h2><p>{portal.description || "Espacio de trabajo para organizar contenido, avisos y accesos."}</p><span className="module-cta">{isAdmin ? "Administrar portal" : "Ingresar al portal"} <b>→</b></span></a>)}
-        {isAdmin && <section className="module-card create-portal-card"><span className="module-symbol"><PortalIcon name="sparkles" /></span><span className="module-tag">NUEVO ESPACIO</span><h2>Crear un portal</h2><p>Agregá un módulo de trabajo con una estructura inicial como Wallet y Pay.</p>{!showPortalForm ? <button type="button" className="module-cta create-portal-trigger" onClick={() => setShowPortalForm(true)}>Crear portal <b>→</b></button> : <form className="create-portal-form" onSubmit={createPortal}><label>Nombre del portal<input value={portalName} onChange={(event) => setPortalName(event.target.value)} maxLength="80" placeholder="Ej. Orbital Soporte" required /></label><label>Descripción<input value={portalDescription} onChange={(event) => setPortalDescription(event.target.value)} maxLength="240" placeholder="¿Para qué se usará este espacio?" /></label><label>Ícono del portal<select value={portalIcon} onChange={(event) => setPortalIcon(event.target.value)}>{portalIconOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="create-portal-icon-preview"><PortalIcon name={portalIcon} />Vista previa del ícono</span></label><div><button type="submit" disabled={savingPortal}>{savingPortal ? "Creando…" : "Crear portal"}</button><button type="button" className="create-portal-cancel" onClick={() => { setShowPortalForm(false); setPortalError(""); }}>Cancelar</button></div></form>}{portalError && <p className="create-portal-error" role="alert">{portalError}</p>}</section>}
+        {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.walletModuleIcon || "wallet"} /></span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
+        {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.payModuleIcon || "card"} /></span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
+        {customPortals.filter((portal) => isAdmin || projects.includes(portal.id)).map((portal) => <a className="module-card custom-portal-module" href={`${isAdmin ? "/admin/portal" : "/portal"}/${encodeURIComponent(portal.id)}`} key={portal.id}><span className="module-symbol"><PortalIcon name={portal.brand?.icon || portal.icon || "folder"} /></span><span className="module-tag">PORTAL DE TRABAJO</span><h2>{portal.name}</h2><p>{portal.description || "Espacio de trabajo para organizar contenido, avisos y accesos."}</p><span className="module-cta">{isAdmin ? "Administrar portal" : "Ingresar al portal"} <b>→</b></span></a>)}
+        {isAdmin && <section className="module-card create-portal-card"><span className="module-symbol"><PortalIcon name="sparkles" /></span><span className="module-tag">NUEVO ESPACIO</span><h2>Crear un portal</h2><p>Agregá un módulo de trabajo con una estructura inicial como Wallet y Pay.</p>{!showPortalForm ? <button type="button" className="module-cta create-portal-trigger" onClick={() => setShowPortalForm(true)}>Crear portal <b>→</b></button> : <form className="create-portal-form" onSubmit={createPortal}><label>Nombre del portal<input value={portalName} onChange={(event) => setPortalName(event.target.value)} maxLength="80" placeholder="Ej. Orbital Soporte" required /></label><label>Descripción<input value={portalDescription} onChange={(event) => setPortalDescription(event.target.value)} maxLength="240" placeholder="¿Para qué se usará este espacio?" /></label><div><button type="submit" disabled={savingPortal}>{savingPortal ? "Creando…" : "Crear portal"}</button><button type="button" className="create-portal-cancel" onClick={() => { setShowPortalForm(false); setPortalError(""); }}>Cancelar</button></div></form>}{portalError && <p className="create-portal-error" role="alert">{portalError}</p>}</section>}
         {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></svg></span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
         {isAdmin && <a className="module-card studio-module" href="/admin/studio"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4z" /><path d="m14.8 5.7 3.5 3.5M4 20.8 8.2 20" /></svg></span><span className="module-tag">HERRAMIENTAS DE CONTENIDO</span><h2>Orbital Studio</h2><p>Importá archivos, organizá el contenido y prepará guías visuales para Wallet o Pay.</p><span className="module-cta">Abrir constructor <b>→</b></span></a>}
-        {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg></span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá la apariencia de Wallet, Pay y los portales de trabajo.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
+        {isAdmin && <a className="module-card identity-module" href="/admin/identidad-visual"><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.mainModuleIcon || "sparkles"} /></span><span className="module-tag">PERSONALIZACIÓN</span><h2>Identidad visual</h2><p>Configurá la apariencia de Wallet, Pay y los portales de trabajo.</p><span className="module-cta">Administrar identidad <b>→</b></span></a>}
         {isAdmin && <a className="module-card users-module" href="/admin/usuarios"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5" /><path d="M18.5 5.5v4m-2-2h4" /></svg></span><span className="module-tag">CUENTAS Y PERMISOS</span><h2>Usuarios y acceso</h2><p>Creá usuarios, asigná módulos y administrá contraseñas, roles y estado de acceso.</p><span className="module-cta">Administrar usuarios <b>→</b></span></a>}
         {!projects.length && <p className="module-access-empty">Tu cuenta no tiene módulos habilitados. Contactá a un administrador.</p>}
       </div>
@@ -953,13 +1043,13 @@ function portalBaseContent(content, portal) {
 }
 
 function CustomPortalPage({ content, portalId }) {
-  const isAdmin = leerRolSesionAdmin() === ADMIN_ROLE;
+  const isAdmin = leerRolSesionAdmin() === ADMIN_ROLE && window.location.pathname.startsWith("/admin/portal/");
   const [portal, setPortal] = useState(null);
   const [activeView, setActiveView] = useState("inicio");
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
-  const [linkDraft, setLinkDraft] = useState({ name: "", description: "", url: "" });
+  const [linkDraft, setLinkDraft] = useState({ name: "", description: "", url: "", icon: "link" });
   const [documentDrafts, setDocumentDrafts] = useState({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -991,7 +1081,7 @@ function CustomPortalPage({ content, portalId }) {
   const addDocument = (category) => {
     const draft = documentDrafts[category.id] || { title: "", url: "" };
     if (!draft.title.trim()) return;
-    updateCategory(category.id, { documents: [...category.documents, { id: crypto.randomUUID(), title: draft.title.trim(), url: draft.url.trim() }] });
+    updateCategory(category.id, { documents: [...category.documents, { id: crypto.randomUUID(), title: draft.title.trim(), url: draft.url.trim(), icon: "document" }] });
     setDocumentDrafts((current) => ({ ...current, [category.id]: { title: "", url: "" } }));
   };
   const publishCommunication = () => {
@@ -1003,8 +1093,9 @@ function CustomPortalPage({ content, portalId }) {
   const addLink = () => {
     if (!linkDraft.name.trim() || !/^https?:\/\//i.test(linkDraft.url.trim())) return;
     const next = { ...portal, links: [...portal.links, { ...linkDraft, id: crypto.randomUUID(), name: linkDraft.name.trim(), description: linkDraft.description.trim(), url: linkDraft.url.trim() }] };
-    setPortal(next); setLinkDraft({ name: "", description: "", url: "" }); savePortal(next);
+    setPortal(next); setLinkDraft({ name: "", description: "", url: "", icon: "link" }); savePortal(next);
   };
+
   if (!portal) return <div className="app" style={getBrandStyles(content)}><Header content={{ ...content, headerSubtitle: "Orbital Wallet" }} /><main className="custom-portal-page"><p className="portal-empty">{error || "Cargando portal…"}</p><a className="module-switch-link" href={isAdmin ? "/admin" : "/modulos"}>Volver al selector de módulos</a></main></div>;
 
   const contentData = portal.content;
@@ -1019,11 +1110,11 @@ function CustomPortalPage({ content, portalId }) {
       <nav className="custom-portal-tabs" aria-label="Secciones del portal">{[["inicio", "Inicio", "sparkles"], ["contenido", "Contenido", "book"], ["comunicados", "Comunicados", "message"], ["accesos", "Accesos", "link"]].map(([id, label, icon]) => <button type="button" className={activeView === id ? "is-active" : ""} key={id} onClick={() => setActiveView(id)}><PortalIcon name={icon} className="custom-portal-tab-icon" />{label}</button>)}</nav>
       {notice && <p className="custom-portal-notice" role="status">{notice}</p>}{error && <p className="custom-portal-error" role="alert">{error}</p>}
       {activeView === "inicio" && <section className="custom-portal-home"><div className="custom-portal-home-heading"><span className="pay-kicker">ESPACIO DE TRABAJO</span><h2>Procesos y procedimientos</h2><p>Seleccioná una sección para consultar sus guías y documentos.</p></div>{contentData.categories.length ? <div className="custom-portal-home-categories">{contentData.categories.map((category) => <article className="custom-portal-home-card" key={category.id}><span className="custom-portal-home-icon"><PortalIcon name={category.icon} /></span><h3>{category.title}</h3><p>{category.description}</p><button type="button" onClick={() => { setSelectedCategoryId(category.id); setActiveView("detalle"); }}>Ver procesos <span aria-hidden="true">→</span></button></article>)}</div> : <p className="custom-portal-empty">Todavía no hay secciones disponibles.</p>}</section>}
-      {activeView === "detalle" && selectedCategory && <section className="custom-portal-category-page"><div className="custom-portal-detail-nav"><button type="button" onClick={() => setActiveView("inicio")}>← <span>Volver atrás</span></button><button type="button" onClick={() => setActiveView("inicio")}>⌂ <span>Volver al inicio</span></button></div><header className="custom-portal-detail-heading"><span className="custom-portal-home-icon"><PortalIcon name={selectedCategory.icon} /></span><h2>{selectedCategory.title}</h2><p>{selectedCategory.description}</p></header>{selectedCategory.documents.length ? <div className="custom-portal-detail-documents">{selectedCategory.documents.map((document) => <article className="custom-portal-detail-document" key={document.id}><span><PortalIcon name="document" /></span><div><strong>{document.title}</strong>{document.originalHtmlUrl || /<html\b/i.test(document.content || "") ? <button type="button" onClick={() => { setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer documento →</button> : document.url ? <a href={document.url} target="_blank" rel="noopener noreferrer">{document.content ? "Leer documento" : "Ver documento"} →</a> : document.content ? <button type="button" onClick={() => { setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer documento →</button> : <small>Documento sin enlace</small>}</div></article>)}</div> : <p className="custom-portal-empty">Todavía no hay documentos en esta sección.</p>}</section>}
+      {activeView === "detalle" && selectedCategory && <section className="custom-portal-category-page"><div className="custom-portal-detail-nav"><button type="button" onClick={() => setActiveView("inicio")}>← <span>Volver atrás</span></button><button type="button" onClick={() => setActiveView("inicio")}>⌂ <span>Volver al inicio</span></button></div><header className="custom-portal-detail-heading"><span className="custom-portal-home-icon"><PortalIcon name={selectedCategory.icon} /></span><h2>{selectedCategory.title}</h2><p>{selectedCategory.description}</p></header>{selectedCategory.documents.length ? <div className="custom-portal-detail-documents">{selectedCategory.documents.map((document) => <article className="custom-portal-detail-document" key={document.id}><span><ContentIcon value={document.icon} /></span><div><strong>{document.title}</strong>{document.originalHtmlUrl || /<html\b/i.test(document.content || "") ? <button type="button" onClick={() => { setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer documento →</button> : document.url ? <a href={document.url} target="_blank" rel="noopener noreferrer">{document.content ? "Leer documento" : "Ver documento"} →</a> : document.content ? <button type="button" onClick={() => { setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer documento →</button> : <small>Documento sin enlace</small>}</div></article>)}</div> : <p className="custom-portal-empty">Todavía no hay documentos en esta sección.</p>}</section>}
       {activeView === "documento" && selectedCategory && selectedDocument && <section className="custom-portal-reader"><div className="custom-portal-detail-nav"><button type="button" onClick={() => setActiveView("detalle")}>← <span>Volver a {selectedCategory.title}</span></button><button type="button" onClick={() => setActiveView("inicio")}>⌂ <span>Volver al inicio</span></button></div><header className="custom-portal-reader-heading"><span className="pay-kicker">{selectedCategory.title}</span><h2>{selectedDocument.title}</h2></header>{selectedDocument.originalHtmlUrl || /<html\b/i.test(selectedDocument.content || "") ? <WalletHtmlDocumentFrame html={selectedDocument.content} htmlUrl={selectedDocument.originalHtmlUrl} title={selectedDocument.title} /> : selectedDocument.content ? <div className="custom-portal-document-body" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(selectedDocument.content) }} /> : <p className="custom-portal-empty">Este documento no tiene contenido disponible.</p>}{selectedDocument.url && <a className="custom-portal-document-link" href={selectedDocument.url} target="_blank" rel="noopener noreferrer">Abrir documento original ↗</a>}</section>}
-      {activeView === "contenido" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">BIBLIOTECA DEL EQUIPO</span><h2>Contenido y procedimientos</h2><p>Organizá categorías, guías y documentos como en la base de Wallet.</p></div>{isAdmin && <button type="button" onClick={addCategory}>＋ Agregar sección</button>}</div>{contentData.categories.map((category) => <article className="custom-portal-category" key={category.id}>{isAdmin ? <><div className="custom-portal-category-fields"><label>Nombre de la sección<input value={category.title} onChange={(event) => updateCategory(category.id, { title: event.target.value })} maxLength="160" /></label><label>Descripción<textarea value={category.description} onChange={(event) => updateCategory(category.id, { description: event.target.value })} maxLength="500" rows="2" /></label><label>Ícono de sección<select value={category.icon || "folder"} onChange={(event) => updateCategory(category.id, { icon: event.target.value })}>{portalIconOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="custom-portal-icon-preview"><PortalIcon name={category.icon} />Vista previa</span></label><button className="custom-portal-remove" type="button" onClick={() => updateContent({ categories: contentData.categories.filter((item) => item.id !== category.id) })}>Eliminar sección</button></div><div className="custom-portal-doc-list">{category.documents.map((document) => <div className="custom-portal-doc-editor" key={document.id}><div className="custom-portal-doc-row"><label>Documento<input value={document.title} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, title: event.target.value } : item) })} /></label><label>URL externa<input type="url" value={document.url} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, url: event.target.value } : item) })} placeholder="https://..." /></label><button className="custom-portal-remove" type="button" onClick={() => updateCategory(category.id, { documents: category.documents.filter((item) => item.id !== document.id) })}>Quitar</button></div><label className="custom-portal-document-content-label">Contenido de la guía<textarea rows="5" value={document.content || ""} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, content: event.target.value } : item) })} placeholder="Contenido de referencia o texto de la guía" /></label>{document.originalHtmlUrl && <small>Documento HTML asociado: {document.originalHtmlUrl}</small>}</div>)}</div><div className="custom-portal-add-doc"><input aria-label="Nombre del nuevo documento" placeholder="Nombre del documento" value={(documentDrafts[category.id] || {}).title || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), title: event.target.value } }))} /><input aria-label="URL del nuevo documento" type="url" placeholder="https://..." value={(documentDrafts[category.id] || {}).url || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), url: event.target.value } }))} /><button type="button" onClick={() => addDocument(category)}>＋ Agregar documento</button></div></> : <><h3>{category.title}</h3><p>{category.description}</p>{category.documents.map((document) => <article className="custom-portal-document-item" key={document.id}>{document.originalHtmlUrl || /<html\b/i.test(document.content || "") || document.content ? <button className="custom-portal-document-link" type="button" onClick={() => { setSelectedCategoryId(category.id); setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer {document.title} <span>→</span></button> : null}{document.url && !document.originalHtmlUrl && <a className="custom-portal-document-link" href={document.url} target="_blank" rel="noopener noreferrer">Abrir {document.title} <span>↗</span></a>}</article>)}</>}</article>)}{!contentData.categories.length && <p className="custom-portal-empty">Todavía no hay secciones.</p>}{isAdmin && <button className="custom-portal-save" type="button" disabled={saving} onClick={() => savePortal()}>{saving ? "Guardando…" : "Guardar contenido"}</button>}</section>}
+      {activeView === "contenido" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">BIBLIOTECA DEL EQUIPO</span><h2>Contenido y procedimientos</h2><p>Organizá categorías, guías y documentos como en la base de Wallet.</p></div>{isAdmin && <div className="custom-portal-admin-actions"><a href={`/admin/identidad-visual/portal/${encodeURIComponent(portalId)}`}>Editar íconos e identidad →</a><button type="button" onClick={addCategory}>＋ Agregar sección</button></div>}</div>{contentData.categories.map((category) => <article className="custom-portal-category" key={category.id}>{isAdmin ? <><div className="custom-portal-category-fields"><label>Nombre de la sección<input value={category.title} onChange={(event) => updateCategory(category.id, { title: event.target.value })} maxLength="160" /></label><label>Descripción<textarea value={category.description} onChange={(event) => updateCategory(category.id, { description: event.target.value })} maxLength="500" rows="2" /></label><button className="custom-portal-remove" type="button" onClick={() => updateContent({ categories: contentData.categories.filter((item) => item.id !== category.id) })}>Eliminar sección</button></div><div className="custom-portal-doc-list">{category.documents.map((document) => <div className="custom-portal-doc-editor" key={document.id}><div className="custom-portal-doc-row"><label>Documento<input value={document.title} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, title: event.target.value } : item) })} /></label><label>URL externa<input type="url" value={document.url} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, url: event.target.value } : item) })} placeholder="https://..." /></label><button className="custom-portal-remove" type="button" onClick={() => updateCategory(category.id, { documents: category.documents.filter((item) => item.id !== document.id) })}>Quitar</button></div><label className="custom-portal-document-content-label">Contenido de la guía<textarea rows="5" value={document.content || ""} onChange={(event) => updateCategory(category.id, { documents: category.documents.map((item) => item.id === document.id ? { ...item, content: event.target.value } : item) })} placeholder="Contenido de referencia o texto de la guía" /></label>{document.originalHtmlUrl && <small>Documento HTML asociado: {document.originalHtmlUrl}</small>}</div>)}</div><div className="custom-portal-add-doc"><input aria-label="Nombre del nuevo documento" placeholder="Nombre del documento" value={(documentDrafts[category.id] || {}).title || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), title: event.target.value } }))} /><input aria-label="URL del nuevo documento" type="url" placeholder="https://..." value={(documentDrafts[category.id] || {}).url || ""} onChange={(event) => setDocumentDrafts((current) => ({ ...current, [category.id]: { ...(current[category.id] || {}), url: event.target.value } }))} /><button type="button" onClick={() => addDocument(category)}>＋ Agregar documento</button></div></> : <><h3>{category.title}</h3><p>{category.description}</p>{category.documents.map((document) => <article className="custom-portal-document-item" key={document.id}>{document.originalHtmlUrl || /<html\b/i.test(document.content || "") || document.content ? <button className="custom-portal-document-link" type="button" onClick={() => { setSelectedCategoryId(category.id); setSelectedDocumentId(document.id); setActiveView("documento"); }}>Leer {document.title} <span>→</span></button> : null}{document.url && !document.originalHtmlUrl && <a className="custom-portal-document-link" href={document.url} target="_blank" rel="noopener noreferrer">Abrir {document.title} <span>↗</span></a>}</article>)}</>}</article>)}{!contentData.categories.length && <p className="custom-portal-empty">Todavía no hay secciones.</p>}{isAdmin && <button className="custom-portal-save" type="button" disabled={saving} onClick={() => savePortal()}>{saving ? "Guardando…" : "Guardar contenido"}</button>}</section>}
       {activeView === "comunicados" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">AVISOS DEL EQUIPO</span><h2>Comunicados</h2><p>Publicá novedades para las personas habilitadas en este portal.</p></div></div>{isAdmin && <div className="custom-portal-publish"><label>Nuevo comunicado<textarea value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} rows="5" maxLength="20000" placeholder="Escribí el aviso para el equipo…" /></label><button type="button" disabled={!messageDraft.trim() || saving} onClick={publishCommunication}>{saving ? "Publicando…" : "Publicar comunicado"}</button></div>}<div className="custom-portal-communications">{displayCommunications.map((item) => <article className="custom-portal-communication" key={item.id}><PortalIcon name="message" className="custom-portal-communication-icon" /><p>{item.message}</p><small>{item.date} · {item.time}</small>{isAdmin && <button className="custom-portal-remove" type="button" onClick={() => savePortal({ ...portal, communications: displayCommunications.filter((entry) => entry.id !== item.id) })}>Eliminar</button>}</article>)}{!displayCommunications.length && <p className="custom-portal-empty">Todavía no hay comunicados publicados.</p>}</div></section>}
-      {activeView === "accesos" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">HERRAMIENTAS DEL EQUIPO</span><h2>Accesos</h2><p>Reuní los enlaces externos que necesita el equipo.</p></div></div>{isAdmin && <div className="custom-portal-link-form"><label>Nombre<input value={linkDraft.name} onChange={(event) => setLinkDraft((current) => ({ ...current, name: event.target.value }))} maxLength="160" placeholder="Ej. Panel de operaciones" /></label><label>Descripción<input value={linkDraft.description} onChange={(event) => setLinkDraft((current) => ({ ...current, description: event.target.value }))} maxLength="500" placeholder="Opcional" /></label><label>URL<input type="url" value={linkDraft.url} onChange={(event) => setLinkDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://..." /></label><button type="button" disabled={!linkDraft.name.trim() || !/^https?:\/\//i.test(linkDraft.url) || saving} onClick={addLink}>＋ Agregar acceso</button></div>}<div className="custom-portal-links">{portal.links.map((link) => <article key={link.id}><span className="portal-card-icon"><PortalIcon name="link" /></span><h3>{link.name}</h3><p>{link.description}</p><a href={link.url} target="_blank" rel="noopener noreferrer">Abrir acceso ↗</a>{isAdmin && <button className="custom-portal-remove" type="button" onClick={() => savePortal({ ...portal, links: portal.links.filter((item) => item.id !== link.id) })}>Eliminar acceso</button>}</article>)}{!portal.links.length && <p className="custom-portal-empty">Todavía no hay accesos agregados.</p>}</div></section>}
+      {activeView === "accesos" && <section className="custom-portal-editor"><div className="custom-portal-view-heading"><div><span className="pay-kicker">HERRAMIENTAS DEL EQUIPO</span><h2>Accesos</h2><p>Reuní los enlaces externos que necesita el equipo.</p></div></div>{isAdmin && <div className="custom-portal-link-form"><label>Nombre<input value={linkDraft.name} onChange={(event) => setLinkDraft((current) => ({ ...current, name: event.target.value }))} maxLength="160" placeholder="Ej. Panel de operaciones" /></label><label>Descripción<input value={linkDraft.description} onChange={(event) => setLinkDraft((current) => ({ ...current, description: event.target.value }))} maxLength="500" placeholder="Opcional" /></label><label>URL<input type="url" value={linkDraft.url} onChange={(event) => setLinkDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://..." /></label><button type="button" disabled={!linkDraft.name.trim() || !/^https?:\/\//i.test(linkDraft.url) || saving} onClick={addLink}>＋ Agregar acceso</button></div>}<div className="custom-portal-links">{portal.links.map((link) => <article key={link.id}><span className="portal-card-icon"><ContentIcon value={link.icon} fallback="link" /></span><h3>{link.name}</h3><p>{link.description}</p><a href={link.url} target="_blank" rel="noopener noreferrer">Abrir acceso ↗</a>{isAdmin && <button className="custom-portal-remove" type="button" onClick={() => savePortal({ ...portal, links: portal.links.filter((item) => item.id !== link.id) })}>Eliminar acceso</button>}</article>)}{!portal.links.length && <p className="custom-portal-empty">Todavía no hay accesos agregados.</p>}</div></section>}
     </main>
   </div>;
 }
@@ -1111,7 +1202,7 @@ function OrbitalPayPage({ content, comunicados = [] }) {
       </section>
       <div className="pay-heading pay-casino-heading"><div className="pay-casino-heading-copy"><span className="pay-kicker">CENTRO DE OPERACIONES</span><h1>Gestión de casinos</h1><p>Consultá los establecimientos y los casos guardados para cada uno.</p></div><div className="pay-casino-actions">{isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
       {error && <p className="pay-notice" role="alert">{error}</p>}
-      <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoCasesPanel casino={casino} cases={savedCases} loading={casesLoading} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
+      <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{portalIconOptions.some(([value]) => value === casino.icon) ? <PortalIcon name={casino.icon} /> : casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoCasesPanel casino={casino} cases={savedCases} loading={casesLoading} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
       <PayGuidesSection isAdmin={isAdmin} />
     </main>
   </div>;
@@ -1520,15 +1611,15 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
 
   const removeFixedLink = (kind) => {
     const fields = kind === "faq"
-      ? ["faqLinkTitle", "faqLinkText", "faqUrl"]
-      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl"];
+      ? ["faqLinkTitle", "faqLinkText", "faqUrl", "faqIcon"]
+      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl", "suggestionsIcon"];
     setContentDraft((draft) => Object.fromEntries([...Object.entries(draft), ...fields.map((field) => [field, ""])]));
   };
 
   const restoreFixedLink = (kind) => {
     const fields = kind === "faq"
-      ? ["faqLinkTitle", "faqLinkText", "faqUrl"]
-      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl"];
+      ? ["faqLinkTitle", "faqLinkText", "faqUrl", "faqIcon"]
+      : ["suggestionsLinkTitle", "suggestionsLinkText", "suggestionsUrl", "suggestionsIcon"];
     setContentDraft((draft) => ({ ...draft, ...Object.fromEntries(fields.map((field) => [field, configuracionInicial[field]])) }));
   };
 
@@ -1574,10 +1665,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     setContentDraft((draft) => ({
       ...draft,
       categories: draft.categories.map((categoria, index) => index === categoryIndex
-        ? { ...categoria, documents: [...categoria.documents, { icon: "📄", title: "Nuevo documento", url: "https://" }] }
+        ? { ...categoria, documents: [...categoria.documents, { icon: "document", title: "Nuevo documento", url: "https://" }] }
         : categoria),
     }));
   };
+
 
   const deleteCategoryDocument = (categoryIndex, documentIndex) => {
     setContentDraft((draft) => ({
@@ -1595,7 +1687,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       categories: [
         ...draft.categories,
         {
-          icon: "📁",
+          icon: "folder",
           logo: "",
           title: `NUEVA CATEGORÍA ${number}`,
           description: "Descripción de la nueva categoría",
@@ -1620,7 +1712,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const addProcess = () => {
     setContentDraft((draft) => ({
       ...draft,
-      processes: [...(draft.processes || []), { title: "", category: "", url: "" }],
+      processes: [...(draft.processes || []), { title: "", category: "", url: "", icon: "sparkles" }],
     }));
   };
 
@@ -1681,7 +1773,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             <div className="admin-menu-grid">
               <section className="admin-menu-panel admin-communications-panel">
                 <div className="admin-menu-panel-heading">
-                  <span className="admin-menu-panel-icon">📢</span>
+                  <span className="admin-menu-panel-icon"><PortalIcon name="megaphone" /></span>
                   <div><small>PUBLICACIONES</small><strong>Comunicados</strong></div>
                   <span className="admin-menu-panel-count">{String(comunicados.length).padStart(2, "0")}</span>
                 </div>
@@ -1699,14 +1791,14 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 </div>
               </section>
               <a className="admin-menu-tile admin-content-tile" href="/admin/contenido">
-                <span className="admin-menu-tile-icon">✎</span>
+                <span className="admin-menu-tile-icon"><PortalIcon name={content.walletModuleIcon || "book"} /></span>
                 <span className="admin-menu-tile-index">02</span>
                 <strong>Editar contenido</strong>
                 <small>Modificar textos, enlaces y categorías</small>
                 <span className="admin-menu-tile-link">Abrir editor <b>↗</b></span>
               </a>
               <a className="admin-menu-tile orbital-simulator-admin-tile" href="/admin/simulador-orbital-wallet-app">
-                <span className="admin-menu-tile-icon">▣</span>
+                <span className="admin-menu-tile-icon"><PortalIcon name="wallet" /></span>
                 <span className="admin-menu-tile-index">03</span>
                 <strong>Simulador Orbital Wallet App</strong>
                 <small>Vista de referencia para iOS y Android</small>
@@ -1851,7 +1943,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
           <div className="admin-section-title">
             <div>
               <h2>Editar contenido de toda la página</h2>
-              <p>Modifica los textos, enlaces, categorías y procesos sin tocar el código.</p>
+              <p>Modifica los textos, enlaces, categorías y procesos sin tocar el código. Los íconos se administran desde Identidad visual.</p>
             </div>
           </div>
 
@@ -1913,7 +2005,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 <label>Nombre del enlace<input value={contentDraft.faqLinkTitle || ""} onChange={(event) => updateContentField("faqLinkTitle", event.target.value)} /></label>
                 <label>Descripción<input value={contentDraft.faqLinkText || ""} onChange={(event) => updateContentField("faqLinkText", event.target.value)} /></label>
                 <label>URL de origen<input type="url" value={contentDraft.faqUrl || ""} onChange={(event) => updateContentField("faqUrl", event.target.value)} /></label>
-                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("faq")}>Eliminar enlace</button>
+                                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("faq")}>Eliminar enlace</button>
               </div> : <button className="editor-add-button" type="button" onClick={() => restoreFixedLink("faq")}>+ Agregar enlace de preguntas frecuentes</button>}
 
               {contentDraft.suggestionsLinkTitle ? <div className="admin-fixed-link-editor">
@@ -1921,7 +2013,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 <label>Nombre del enlace<input value={contentDraft.suggestionsLinkTitle || ""} onChange={(event) => updateContentField("suggestionsLinkTitle", event.target.value)} /></label>
                 <label>Descripción<input value={contentDraft.suggestionsLinkText || ""} onChange={(event) => updateContentField("suggestionsLinkText", event.target.value)} /></label>
                 <label>URL del formulario<input type="url" value={contentDraft.suggestionsUrl || ""} onChange={(event) => updateContentField("suggestionsUrl", event.target.value)} /></label>
-                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("suggestions")}>Eliminar enlace</button>
+                                <button className="editor-delete-button" type="button" onClick={() => removeFixedLink("suggestions")}>Eliminar enlace</button>
               </div> : <button className="editor-add-button" type="button" onClick={() => restoreFixedLink("suggestions")}>+ Agregar enlace de sugerencias</button>}
 
               <label>
@@ -1931,13 +2023,13 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               </div>
             </details>}
 
-            {activeContentView === "categories" && <details open className="admin-editor-section">
+        {activeContentView === "categories" && <details open className="admin-editor-section">
               <summary><span><strong>Categorías y documentos</strong><small>Guías, textos y capturas organizados por categoría</small></span><span className="admin-editor-section-count">{contentDraft.categories.length} categorías</span></summary>
               <div className="admin-editor-section-body">
               {contentDraft.categories.map((categoria, index) => (
                 <details className="editor-category-block" key={`${categoria.target}-${index}`}>
                   <summary className="editor-category-summary">
-                    <strong>{categoria.icon || "📁"} {categoria.title || `Categoría ${index + 1}`}</strong>
+                    <strong><span className="editor-category-icon-preview"><PortalIcon name={portalIconOptions.some(([value]) => value === categoria.icon) ? categoria.icon : categoryIcon(categoria, index)} /></span>{categoria.title || `Categoría ${index + 1}`}</strong>
                     <span>{categoria.documents.length} documentos</span>
                   </summary>
                   <div className="editor-category-content">
@@ -1946,7 +2038,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                     <button className="editor-delete-button" type="button" onClick={() => deleteCategory(index)}>Eliminar categoría</button>
                   </div>
                   <div className="editor-category-fields">
-                    <label className="editor-category-icon-field">Ícono<input aria-label="Icono de categoría" value={categoria.icon} onChange={(event) => updateListItem("categories", index, "icon", event.target.value)} /></label>
+                    
                     <label>Logo<input aria-label="URL del logo de categoría" type="url" placeholder="URL del logo" value={categoria.logo || ""} onChange={(event) => updateListItem("categories", index, "logo", event.target.value)} /></label>
                     <label>Nombre<input aria-label="Título de categoría" value={categoria.title} onChange={(event) => updateListItem("categories", index, "title", event.target.value)} /></label>
                     <label>Descripción<input aria-label="Descripción de categoría" value={categoria.description} onChange={(event) => updateListItem("categories", index, "description", event.target.value)} /></label>
@@ -1968,10 +2060,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                         {categoria.documents.map((document, documentIndex) => (
                           <div className="editor-document-row" key={`${categoria.target}-document-row-${documentIndex}`}>
                             <a className="editor-document-open" href={getAdminDocumentEditorRoute(categoria, document)}>
-                              <span className="editor-document-row-icon" aria-hidden="true">{document.icon || "📄"}</span>
+                              <span className="editor-document-row-icon" aria-hidden="true"><ContentIcon value={document.icon} /></span>
                               <span className="editor-document-row-title">{document.title || `Documento ${documentIndex + 1}`}</span>
                               <span className="editor-document-row-action">Abrir editor <span aria-hidden="true">→</span></span>
                             </a>
+                            
                             <button
                               className="editor-document-tab-delete"
                               type="button"
@@ -2002,6 +2095,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               <div className="admin-editor-section-body">
               {contentDraft.processes.map((proceso, index) => (
                 <div className="editor-row editor-process-row" key={`process-${index}`}>
+                  
                   <input aria-label="Título del proceso" placeholder="Título" value={proceso.title} onChange={(event) => updateListItem("processes", index, "title", event.target.value)} />
                   <input aria-label="Categoría del proceso" placeholder="Categoría" value={proceso.category} onChange={(event) => updateListItem("processes", index, "category", event.target.value)} />
                   <input aria-label="Enlace del proceso" placeholder="https://..." type="url" value={proceso.url} onChange={(event) => updateListItem("processes", index, "url", event.target.value)} />
@@ -2027,16 +2121,31 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
 function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
   const isPay = project === "pay";
   const isMain = project === "main";
-  const fields = isPay ? { logo: "payLogoUrl", color: "payBackgroundColor", image: "payBackgroundImage" } : isMain ? { logo: "mainLogoUrl" } : { logo: "logoUrl", color: "backgroundColor", image: "backgroundImage" };
+  const fields = isPay ? { logo: "payLogoUrl", color: "payBackgroundColor", image: "payBackgroundImage", icon: "payModuleIcon" } : isMain ? { logo: "mainLogoUrl", icon: "mainModuleIcon" } : { logo: "logoUrl", color: "backgroundColor", image: "backgroundImage", icon: "walletModuleIcon" };
   const brandName = isPay ? "Orbital Pay" : isMain ? "Pantalla principal" : "Orbital Wallet";
-  const [draft, setDraft] = useState({ [fields.logo]: content[fields.logo] || "", ...(fields.color ? { [fields.color]: content[fields.color] || "#05050a", [fields.image]: content[fields.image] || "" } : {}) });
+  const [draft, setDraft] = useState({ [fields.logo]: content[fields.logo] || "", [fields.icon]: content[fields.icon] || (isPay ? "card" : isMain ? "sparkles" : "wallet"), ...(fields.color ? { [fields.color]: content[fields.color] || "#05050a", [fields.image]: content[fields.image] || "" } : {}) });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [logoError, setLogoError] = useState("");
   const [availablePortals, setAvailablePortals] = useState([]);
+  const [iconDraft, setIconDraft] = useState(() => ({
+    categories: content.categories.map((category, index) => ({ icon: categoryIcon(category, index), documents: (category.documents || []).map((document) => ({ icon: portalIconOptions.some(([value]) => value === document.icon) ? document.icon : "document" })) })),
+    processes: content.processes.map((process) => ({ icon: portalIconOptions.some(([value]) => value === process.icon) ? process.icon : "sparkles" })),
+    faqIcon: portalIconOptions.some(([value]) => value === content.faqIcon) ? content.faqIcon : "support",
+    suggestionsIcon: portalIconOptions.some(([value]) => value === content.suggestionsIcon) ? content.suggestionsIcon : "sparkles",
+  }));
+  const [payCasinos, setPayCasinos] = useState([]);
   useEffect(() => {
     fetch("/api/modulos", { cache: "no-cache" }).then((response) => response.ok ? response.json() : []).then((items) => setAvailablePortals(Array.isArray(items) ? items : [])).catch(() => setAvailablePortals([]));
   }, []);
+  useEffect(() => {
+    if (!isPay) return;
+    fetch("/api/pay/casinos", { cache: "no-cache" }).then(async (response) => {
+      if (!response.ok) throw new Error("No se pudieron cargar los íconos de Orbital Pay.");
+      const items = await response.json();
+      setPayCasinos(Array.isArray(items) ? items : []);
+    }).catch((error) => setNotice(error.message));
+  }, [isPay]);
   const uploadLogo = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -2047,10 +2156,37 @@ function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
   };
   const save = async (event) => {
     event.preventDefault(); setSaving(true); setNotice("");
-    try { await onSaveContent({ ...content, ...draft }); setNotice(`Identidad visual de ${brandName} guardada.`); }
+    try {
+      const iconContent = project === "wallet" ? {
+        categories: content.categories.map((category, index) => ({ ...category, icon: iconDraft.categories[index]?.icon || category.icon, documents: (category.documents || []).map((document, documentIndex) => ({ ...document, icon: iconDraft.categories[index]?.documents[documentIndex]?.icon || document.icon })) })),
+        processes: content.processes.map((process, index) => ({ ...process, icon: iconDraft.processes[index]?.icon || process.icon })),
+        faqIcon: iconDraft.faqIcon,
+        suggestionsIcon: iconDraft.suggestionsIcon,
+      } : {};
+      await onSaveContent({ ...content, ...draft, ...iconContent });
+      setNotice(`Identidad visual de ${brandName} guardada.`);
+    }
     catch (error) { setNotice(error.message || "No se pudo guardar la identidad visual."); }
     finally { setSaving(false); }
   };
+  const savePayIcons = async () => {
+    setSaving(true); setNotice("");
+    try {
+      const response = await fetch("/api/pay/casinos", { cache: "no-cache" });
+      if (!response.ok) throw new Error("No se pudieron consultar las opciones actuales de Pay.");
+      const latest = await response.json();
+      const next = latest.map((casino) => ({ ...casino, icon: payCasinos.find((item) => String(item.id) === String(casino.id))?.icon || casino.icon || "building" }));
+      const saved = await fetch("/api/pay/casinos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      const result = await saved.json();
+      if (!saved.ok) throw new Error(result.error || "No se pudieron guardar los íconos de Pay.");
+      setPayCasinos(next); setNotice("Íconos de Orbital Pay guardados.");
+    } catch (error) { setNotice(error.message || "No se pudieron guardar los íconos de Pay."); }
+    finally { setSaving(false); }
+  };
+  const updateWalletCategoryIcon = (categoryIndex, icon) => setIconDraft((current) => ({ ...current, categories: current.categories.map((item, index) => index === categoryIndex ? { ...item, icon } : item) }));
+  const updateWalletDocumentIcon = (categoryIndex, documentIndex, icon) => setIconDraft((current) => ({ ...current, categories: current.categories.map((item, index) => index === categoryIndex ? { ...item, documents: item.documents.map((document, docIndex) => docIndex === documentIndex ? { ...document, icon } : document) } : item) }));
+  const updateWalletProcessIcon = (processIndex, icon) => setIconDraft((current) => ({ ...current, processes: current.processes.map((item, index) => index === processIndex ? { ...item, icon } : item) }));
+  const updatePayCasinoIcon = (casinoIndex, icon) => setPayCasinos((current) => current.map((item, index) => index === casinoIndex ? { ...item, icon } : item));
   const currentLogo = draft[fields.logo] || "";
   return <div className="app" style={getBrandStyles({ ...content, ...draft })}><Header content={{ ...content, ...draft, logoUrl: currentLogo, headerSubtitle: `Identidad visual · ${brandName}` }} admin />
     <main className="admin-page"><NavigationLinks admin backHref={isPay ? "/admin/pay" : "/admin"} /><section className="admin-form admin-content-form">
@@ -2059,29 +2195,65 @@ function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
         <div className="admin-content-screen-head"><button type="button" onClick={() => { window.location.href = isPay ? "/admin/pay" : "/admin"; }}>← Volver a administración</button><span className="admin-identity-switches"><a className="admin-identity-switch" href="/admin/identidad-visual">Wallet</a><a className="admin-identity-switch" href="/admin/identidad-visual/pay">Pay</a><a className="admin-identity-switch" href="/admin/identidad-visual/principal">Pantalla principal</a>{availablePortals.map((portal) => <a className="admin-identity-switch" href={`/admin/identidad-visual/portal/${encodeURIComponent(portal.id)}`} key={portal.id}>{portal.name}</a>)}</span></div>
         <div className="admin-content-screen-title"><span>IDENTIDAD VISUAL · {brandName.toUpperCase()}</span><h3>Identidad visual · {brandName}</h3><p>Actualizá estas opciones y guardá para aplicar los cambios a {brandName}.</p></div>
         <div className="admin-editor-savebar"><span>Los cambios se aplicarán únicamente en {brandName}.</span><button type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar esta sección"}</button></div>
-        <details open className="admin-editor-section"><summary><span><strong>{isMain ? "Logo de pantalla principal" : "Identidad visual"}</strong><small>{isMain ? "Logo del selector principal de módulos" : "Logo, colores e imagen de fondo"}</small></span><span className="admin-editor-section-count">{isMain ? "2 opciones" : "4 opciones"}</span></summary><div className="admin-editor-section-body">
+        <details open className="admin-editor-section"><summary><span><strong>{isMain ? "Logo de pantalla principal" : "Identidad visual"}</strong><small>{isMain ? "Logo del selector principal de módulos" : "Logo, colores, íconos e imagen de fondo"}</small></span><span className="admin-editor-section-count">{isMain ? "3 opciones" : "5 opciones"}</span></summary><div className="admin-editor-section-body">
+          <fieldset className="identity-icon-pack"><legend>Pack de íconos del módulo</legend><IconPackPicker value={draft[fields.icon] || (isPay ? "card" : isMain ? "sparkles" : "wallet")} onChange={(icon) => setDraft((current) => ({ ...current, [fields.icon]: icon }))} /></fieldset>
           <label>URL del logo<input type="url" placeholder="Dejar logo predeterminado" value={currentLogo.startsWith("data:") ? "" : currentLogo} onChange={(event) => setDraft((current) => ({ ...current, [fields.logo]: event.target.value }))} /></label>
           <label>Subir logo desde la PC<input type="file" accept="image/png,image/jpeg" onChange={uploadLogo} /><small className="editor-field-help">Formatos permitidos: PNG o JPG. Máximo 2 MB.{currentLogo.startsWith("data:") ? " Logo cargado desde archivo." : ""}</small>{logoError && <small role="alert">{logoError}</small>}</label>
           {!isMain && <><label>Color de fondo<input type="color" value={draft[fields.color] || "#05050a"} onChange={(event) => setDraft((current) => ({ ...current, [fields.color]: event.target.value }))} /></label>
           <label>URL de imagen de fondo<input type="url" placeholder="Opcional" value={draft[fields.image] || ""} onChange={(event) => setDraft((current) => ({ ...current, [fields.image]: event.target.value }))} /></label></>}
-          <button className="editor-reset-button" type="button" onClick={() => { setDraft({ [fields.logo]: "", ...(fields.color ? { [fields.color]: "#05050a", [fields.image]: "" } : {}) }); setLogoError(""); }}>Restaurar {isMain ? "logo predeterminado" : "logo y fondo predeterminados"}</button>
-        </div></details>{notice && <p className="pay-notice" role="status">{notice}</p>}
+          <button className="editor-reset-button" type="button" onClick={() => { setDraft({ [fields.logo]: "", [fields.icon]: isPay ? "card" : isMain ? "sparkles" : "wallet", ...(fields.color ? { [fields.color]: "#05050a", [fields.image]: "" } : {}) }); setLogoError(""); }}>Restaurar {isMain ? "identidad predeterminada" : "identidad predeterminada"}</button>
+        </div></details>
+        {project === "wallet" && <details open className="admin-editor-section identity-managed-icons">
+          <summary><span><strong>Íconos del contenido de Wallet</strong><small>Íconos de categorías, documentos, procesos y enlaces</small></span><span className="admin-editor-section-count">{iconDraft.categories.length + iconDraft.processes.length} grupos</span></summary>
+          <div className="admin-editor-section-body">
+            {iconDraft.categories.map((categoryIcons, categoryIndex) => {
+              const category = content.categories[categoryIndex];
+              return <section className="identity-icon-category" key={`${category.target}-${categoryIndex}`}>
+                <h4><ContentIcon value={categoryIcons.icon} fallback="folder" />{category.title}</h4>
+                <IconAssignment label="Ícono de categoría" value={categoryIcons.icon} fallback="folder" onChange={(icon) => updateWalletCategoryIcon(categoryIndex, icon)} />
+                {category.documents.map((document, documentIndex) => <IconAssignment key={`${document.title}-${documentIndex}`} label={`Documento · ${document.title}`} value={categoryIcons.documents[documentIndex]?.icon} fallback="document" onChange={(icon) => updateWalletDocumentIcon(categoryIndex, documentIndex, icon)} />)}
+              </section>;
+            })}
+            <section className="identity-icon-category"><h4>Procesos destacados</h4>
+              {content.processes.map((process, index) => <IconAssignment key={`${process.title}-${index}`} label={process.title || `Proceso ${index + 1}`} value={iconDraft.processes[index]?.icon} fallback="sparkles" onChange={(icon) => updateWalletProcessIcon(index, icon)} />)}
+            </section>
+            <section className="identity-icon-category"><h4>Enlaces de Wallet</h4>
+              <IconAssignment label="Preguntas frecuentes" value={iconDraft.faqIcon} fallback="support" onChange={(icon) => setIconDraft((current) => ({ ...current, faqIcon: icon }))} />
+              <IconAssignment label="Enviar una sugerencia" value={iconDraft.suggestionsIcon} fallback="sparkles" onChange={(icon) => setIconDraft((current) => ({ ...current, suggestionsIcon: icon }))} />
+            </section>
+          </div>
+        </details>}
+        {isPay && <details open className="admin-editor-section">
+          <summary><span><strong>Íconos de Orbital Pay</strong><small>Casinos que se muestran en el directorio del equipo</small></span><span className="admin-editor-section-count">{payCasinos.length} casinos</span></summary>
+          <div className="admin-editor-section-body">
+            {payCasinos.map((casino, index) => <IconAssignment key={casino.id} label={casino.name} value={casino.icon || "building"} fallback="building" onChange={(icon) => updatePayCasinoIcon(index, icon)} />)}
+            {!payCasinos.length && <p>Todavía no hay casinos configurados.</p>}
+            <button className="editor-add-button" type="button" disabled={saving || !payCasinos.length} onClick={savePayIcons}>{saving ? "Guardando…" : "Guardar íconos de Pay"}</button>
+          </div>
+        </details>}
+        {notice && <p className="pay-notice" role="status">{notice}</p>}
       </form>
     </section></main></div>;
 }
 
 function AdminPortalIdentityPage({ content, portalId }) {
   const [portal, setPortal] = useState(null);
-  const [draft, setDraft] = useState({ backgroundColor: "#05050a", backgroundImage: "", logoUrl: "" });
+  const [draft, setDraft] = useState({ backgroundColor: "#05050a", backgroundImage: "", logoUrl: "", icon: "folder" });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [logoError, setLogoError] = useState("");
+  const [iconDraft, setIconDraft] = useState({ categories: [], links: [] });
   useEffect(() => {
     fetch(`/api/modulo?id=${encodeURIComponent(portalId)}`, { cache: "no-cache" }).then(async (response) => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo cargar el portal.");
-      setPortal(result);
-      setDraft({ backgroundColor: result.brand?.backgroundColor || "#05050a", backgroundImage: result.brand?.backgroundImage || "", logoUrl: result.brand?.logoUrl || "" });
+      const portalContent = result.content || portalBaseContent(content, result);
+      setPortal({ ...result, content: portalContent, links: result.links || [] });
+      setDraft({ backgroundColor: result.brand?.backgroundColor || "#05050a", backgroundImage: result.brand?.backgroundImage || "", logoUrl: result.brand?.logoUrl || "", icon: result.brand?.icon || result.icon || "folder" });
+      setIconDraft({
+        categories: portalContent.categories.map((category, index) => ({ icon: categoryIcon(category, index), documents: category.documents.map((document) => ({ icon: portalIconOptions.some(([value]) => value === document.icon) ? document.icon : "document" })) })),
+        links: (result.links || []).map((link) => ({ icon: portalIconOptions.some(([value]) => value === link.icon) ? link.icon : "link" })),
+      });
     }).catch((error) => setNotice(error.message || "No se pudo cargar el portal."));
   }, [portalId]);
   const uploadLogo = (event) => {
@@ -2097,7 +2269,12 @@ function AdminPortalIdentityPage({ content, portalId }) {
     if (!portal) return;
     setSaving(true); setNotice("");
     try {
-      const next = { ...portal, brand: { ...portal.brand, ...draft } };
+      const next = {
+        ...portal,
+        brand: { ...portal.brand, ...draft },
+        content: { ...portal.content, categories: portal.content.categories.map((category, index) => ({ ...category, icon: iconDraft.categories[index]?.icon || category.icon, documents: category.documents.map((document, documentIndex) => ({ ...document, icon: iconDraft.categories[index]?.documents[documentIndex]?.icon || document.icon })) })) },
+        links: portal.links.map((link, index) => ({ ...link, icon: iconDraft.links[index]?.icon || link.icon || "link" })),
+      };
       const response = await fetch(`/api/modulo?id=${encodeURIComponent(portalId)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo guardar la identidad visual.");
@@ -2107,7 +2284,7 @@ function AdminPortalIdentityPage({ content, portalId }) {
   };
   const brandName = portal?.name || "Portal";
   const brandContent = { ...content, logoUrl: draft.logoUrl || content.logoUrl, backgroundColor: draft.backgroundColor, backgroundImage: draft.backgroundImage, headerSubtitle: `Identidad visual · ${brandName}` };
-  return <div className="app" style={getBrandStyles(brandContent)}><Header content={brandContent} admin /><main className="admin-page"><NavigationLinks admin backHref="/admin/identidad-visual" /><section className="admin-form admin-content-form"><div className="admin-section-title"><div><h2>Identidad visual · {brandName}</h2><p>Personalizá el logo y el fondo de este portal sin afectar Wallet ni Pay.</p></div></div><form className="visual-content-editor" onSubmit={save}><div className="admin-content-screen-head"><button type="button" onClick={() => { window.location.href = "/admin/identidad-visual"; }}>← Volver a identidades visuales</button></div><div className="admin-content-screen-title"><span>IDENTIDAD VISUAL · PORTAL</span><h3>{brandName}</h3><p>La identidad se aplica a todas las vistas de este portal.</p></div><div className="admin-editor-savebar"><span>Los cambios se guardarán solo para {brandName}.</span><button type="submit" disabled={saving || !portal}>{saving ? "Guardando…" : "Guardar identidad"}</button></div><details open className="admin-editor-section"><summary><span><strong>Logo y fondo</strong><small>Personalización propia del portal</small></span><span className="admin-editor-section-count">3 opciones</span></summary><div className="admin-editor-section-body"><label>URL del logo<input type="url" placeholder="Usar el logo de Wallet" value={draft.logoUrl.startsWith("data:") ? "" : draft.logoUrl} onChange={(event) => setDraft((current) => ({ ...current, logoUrl: event.target.value }))} /></label><label>Subir logo desde la PC<input type="file" accept="image/png,image/jpeg" onChange={uploadLogo} /><small className="editor-field-help">PNG o JPG · máximo 2 MB{draft.logoUrl.startsWith("data:") ? " · Logo cargado desde archivo." : ""}</small>{logoError && <small role="alert">{logoError}</small>}</label><label>Color de fondo<input type="color" value={draft.backgroundColor} onChange={(event) => setDraft((current) => ({ ...current, backgroundColor: event.target.value }))} /></label><label>URL de imagen de fondo<input type="url" placeholder="Opcional" value={draft.backgroundImage} onChange={(event) => setDraft((current) => ({ ...current, backgroundImage: event.target.value }))} /></label><button className="editor-reset-button" type="button" onClick={() => { setDraft({ backgroundColor: "#05050a", backgroundImage: "", logoUrl: "" }); setLogoError(""); }}>Restaurar identidad predeterminada</button></div></details>{notice && <p className="pay-notice" role="status">{notice}</p>}</form></section></main></div>;
+  return <div className="app" style={getBrandStyles(brandContent)}><Header content={brandContent} admin /><main className="admin-page"><NavigationLinks admin backHref="/admin/identidad-visual" /><section className="admin-form admin-content-form"><div className="admin-section-title"><div><h2>Identidad visual · {brandName}</h2><p>Personalizá el logo, el ícono y el fondo de este portal.</p></div></div><form className="visual-content-editor" onSubmit={save}><div className="admin-content-screen-head"><button type="button" onClick={() => { window.location.href = "/admin/identidad-visual"; }}>← Volver a identidades visuales</button></div><div className="admin-content-screen-title"><span>IDENTIDAD VISUAL · PORTAL</span><h3>{brandName}</h3><p>La identidad se aplica a todas las vistas de este portal.</p></div><div className="admin-editor-savebar"><span>Los cambios se guardarán solo para {brandName}.</span><button type="submit" disabled={saving || !portal}>{saving ? "Guardando…" : "Guardar identidad"}</button></div><details open className="admin-editor-section"><summary><span><strong>Logo, ícono y fondo</strong><small>Personalización propia del portal</small></span><span className="admin-editor-section-count">4 opciones</span></summary><div className="admin-editor-section-body"><fieldset className="identity-icon-pack"><legend>Pack de íconos del portal</legend><IconPackPicker value={draft.icon} onChange={(icon) => setDraft((current) => ({ ...current, icon }))} /></fieldset><label>URL del logo<input type="url" placeholder="Usar el logo de Wallet" value={draft.logoUrl.startsWith("data:") ? "" : draft.logoUrl} onChange={(event) => setDraft((current) => ({ ...current, logoUrl: event.target.value }))} /></label><label>Subir logo desde la PC<input type="file" accept="image/png,image/jpeg" onChange={uploadLogo} /><small className="editor-field-help">PNG o JPG · máximo 2 MB{draft.logoUrl.startsWith("data:") ? " · Logo cargado desde archivo." : ""}</small>{logoError && <small role="alert">{logoError}</small>}</label><label>Color de fondo<input type="color" value={draft.backgroundColor} onChange={(event) => setDraft((current) => ({ ...current, backgroundColor: event.target.value }))} /></label><label>URL de imagen de fondo<input type="url" placeholder="Opcional" value={draft.backgroundImage} onChange={(event) => setDraft((current) => ({ ...current, backgroundImage: event.target.value }))} /></label><button className="editor-reset-button" type="button" onClick={() => { setDraft({ backgroundColor: "#05050a", backgroundImage: "", logoUrl: "", icon: portal.icon || "folder" }); setLogoError(""); }}>Restaurar identidad predeterminada</button></div></details><details open className="admin-editor-section identity-managed-icons"><summary><span><strong>Íconos del contenido de {brandName}</strong><small>Secciones, documentos y accesos de este portal</small></span><span className="admin-editor-section-count">{iconDraft.categories.length + iconDraft.links.length} grupos</span></summary><div className="admin-editor-section-body">{portal?.content?.categories?.map((category, categoryIndex) => <section className="identity-icon-category" key={`${category.id}-${categoryIndex}`}><h4><ContentIcon value={iconDraft.categories[categoryIndex]?.icon} fallback="folder" />{category.title}</h4><IconAssignment label="Ícono de sección" value={iconDraft.categories[categoryIndex]?.icon} fallback="folder" onChange={(icon) => setIconDraft((current) => ({ ...current, categories: current.categories.map((item, index) => index === categoryIndex ? { ...item, icon } : item) }))} />{category.documents.map((document, documentIndex) => <IconAssignment key={`${document.id || document.title}-${documentIndex}`} label={`Documento · ${document.title}`} value={iconDraft.categories[categoryIndex]?.documents[documentIndex]?.icon} fallback="document" onChange={(icon) => setIconDraft((current) => ({ ...current, categories: current.categories.map((item, index) => index === categoryIndex ? { ...item, documents: item.documents.map((doc, docIndex) => docIndex === documentIndex ? { ...doc, icon } : doc) } : item) }))} />)}</section>)}{portal?.links?.length > 0 && <section className="identity-icon-category"><h4>Accesos</h4>{portal.links.map((link, index) => <IconAssignment key={link.id || link.name} label={link.name} value={iconDraft.links[index]?.icon} fallback="link" onChange={(icon) => setIconDraft((current) => ({ ...current, links: current.links.map((item, itemIndex) => itemIndex === index ? { ...item, icon } : item) }))} />)}</section>}{!portal?.content?.categories?.length && !portal?.links?.length && <p>Este portal todavía no tiene secciones ni accesos para personalizar.</p>}</div></details>{notice && <p className="pay-notice" role="status">{notice}</p>}</form></section></main></div>;
 }
 
 function AdminAccessRedirect({ target = "/" }) {
@@ -2381,18 +2558,21 @@ function App() {
   if (ruta === "admin/identidad-visual") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
     return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="wallet" />;
   }
 
   if (ruta === "admin/identidad-visual/principal") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
     return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="main" />;
   }
 
   if (ruta === "admin/identidad-visual/pay") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
     return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} />;
   }
 
@@ -2412,7 +2592,7 @@ function App() {
   if (ruta === "admin/pay/opciones") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayOptionsPage content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <PayOptionsPage content={content} getBrandStyles={getBrandStyles} Header={Header} PortalIcon={PortalIcon} />;
   }
 
   if (!leerSesionAdmin()) {
@@ -2479,6 +2659,22 @@ function App() {
     return <CategoryPage category={category} categoryContent={categoryContent} content={content} onConsultation={registrarYActualizar} />;
   }
 
+  if (ruta) {
+    return (
+    <div className="app" style={getBrandStyles(content)}>
+      <Header content={content} />
+      <main className="access-page">
+        <section className="section-heading" role="status">
+          <h2>No encontramos esta página</h2>
+          <p>La dirección puede haber cambiado o no estar disponible para tu usuario.</p>
+          <a className="category-link" href="/modulos">Volver al selector de módulos →</a>
+        </section>
+      </main>
+        <Footer content={content} />
+      </div>
+    );
+  }
+
   const procesosOrdenados = [...content.processes].sort(
     (a, b) => (consultas[b.title] || 0) - (consultas[a.title] || 0),
   );
@@ -2516,7 +2712,7 @@ function App() {
           {content.categories.map((categoria) => (
             <article className="category-card" key={categoria.title}>
               <div className="category-icon">
-                {categoria.logo ? <img src={categoria.logo} alt="" /> : categoria.icon}
+                {categoria.logo ? <img src={categoria.logo} alt="" /> : <ContentIcon value={categoria.icon} fallback="folder" />}
               </div>
               <h3>{categoria.title}</h3>
               <p>{categoria.description}</p>
@@ -2544,6 +2740,7 @@ function App() {
                   rel={matchingDocument ? undefined : "noopener noreferrer"}
                   onClick={() => registrarYActualizar(proceso.title)}
                 >
+                  <span className="process-button-icon" aria-hidden="true"><ContentIcon value={proceso.icon} fallback="sparkles" /></span>
                   <div>
                     <strong>{proceso.title}</strong>
                     <small>{proceso.category}</small>
@@ -2566,7 +2763,7 @@ function App() {
               className="document-link"
               href="/documentos/preguntas-frecuentes"
             >
-              <span>❓</span>
+              <span><ContentIcon value={content.faqIcon} fallback="support" /></span>
               <div>
                 <strong>{content.faqLinkTitle}</strong>
                 <small>{content.faqLinkText}</small>
@@ -2588,7 +2785,7 @@ function App() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <span>💡</span>
+              <span><ContentIcon value={content.suggestionsIcon} fallback="sparkles" /></span>
               <div>
                 <strong>{content.suggestionsLinkTitle}</strong>
                 <small>{content.suggestionsLinkText}</small>

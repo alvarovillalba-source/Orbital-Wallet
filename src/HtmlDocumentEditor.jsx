@@ -84,10 +84,12 @@ export default function HtmlDocumentEditor({ document, category, content, getBra
   const [imageUrl, setImageUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [sourceLoading, setSourceLoading] = useState(!/<html\b/i.test(document.content || "") && Boolean(document.originalHtmlUrl));
+  const [loadingUrl, setLoadingUrl] = useState(false);
   const [status, setStatus] = useState("");
   const [imageUploadMode, setImageUploadMode] = useState("add");
   const frameRef = useRef(null);
   const fileRef = useRef(null);
+  const sourceFileRef = useRef(null);
   const htmlRef = useRef(document.content || "");
   const preview = useMemo(() => editableHtml(sourceHtml), [sourceHtml]);
 
@@ -195,6 +197,39 @@ export default function HtmlDocumentEditor({ document, category, content, getBra
     sendToFrame({ type: "orbital-replace-image", src: imageUrl, alt: selectedImage.alt });
   };
 
+  const loadSourceUrl = async () => {
+    const url = String(draft.url || "").trim();
+    if (!url) { setStatus("Ingresá un enlace web para cargar el documento."); return; }
+    if (/^file:\/\//i.test(url)) { setStatus("Para cargar un archivo local, usá el botón ‘Abrir archivo local’."); return; }
+    setLoadingUrl(true);
+    setSourceLoading(true);
+    setStatus("Cargando documento desde el enlace…");
+    try {
+      const response = await fetch("/api/documentos/cargar-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo cargar el documento.");
+      const html = /<html\b/i.test(result.html) ? result.html : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${result.html}</body></html>`;
+      setSourceHtml(html); setHtmlDraft(html); htmlRef.current = html;
+      setStatus("Documento cargado. Guardá para publicar los cambios.");
+    } catch (error) { setStatus(error.message || "No se pudo cargar el enlace."); }
+    finally { setLoadingUrl(false); setSourceLoading(false); }
+  };
+
+  const loadLocalFile = (file) => {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) { setStatus("El archivo no puede superar los 50 MB."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const html = /<html\b/i.test(raw) ? raw : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => `<p>${line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`).join("")}</body></html>`;
+      setSourceHtml(html); setHtmlDraft(html); htmlRef.current = html;
+      setDraft((current) => ({ ...current, url: file.name }));
+      setStatus("Archivo cargado. Guardá para publicar los cambios.");
+    };
+    reader.onerror = () => setStatus("No se pudo leer el archivo local.");
+    reader.readAsText(file);
+  };
+
   return (
     <div className="app" style={getBrandStyles(content)}>
       <Header content={content} />
@@ -213,7 +248,9 @@ export default function HtmlDocumentEditor({ document, category, content, getBra
             <div className="admin-document-metadata">
               <label>Icono<input value={draft.icon || ""} onChange={(event) => setDraft((current) => ({ ...current, icon: event.target.value }))} /></label>
               <label>Título<input value={draft.title || ""} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} required /></label>
-              <label>Enlace original<input type="url" value={draft.url || ""} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} /></label>
+              <label>Enlace original<input type="text" value={draft.url || ""} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://…" /></label>
+              <div className="html-source-controls"><button type="button" disabled={loadingUrl || sourceLoading} onClick={loadSourceUrl}>{loadingUrl ? "Cargando…" : "Cargar enlace"}</button><button type="button" disabled={loadingUrl || sourceLoading} onClick={() => sourceFileRef.current?.click()}>Abrir archivo local</button></div>
+              <input ref={sourceFileRef} className="html-image-file" type="file" accept=".html,.htm,.txt,text/html,text/plain" onChange={(event) => { loadLocalFile(event.target.files?.[0]); event.target.value = ""; }} />
             </div>
             {selectedImage.src ? (
               <section className="html-editor-toolbar html-editor-image-toolbar" aria-label="Formato de imagen">
