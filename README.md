@@ -50,3 +50,20 @@ El endpoint `GET /api/health` sirve para comprobar que la aplicación responde. 
 ## Datos locales
 
 Los archivos de `data/` y `public/document-assets/` contienen estado de la aplicación. Hacer una copia de seguridad antes de cambiar de entorno o restaurar datos. No almacenar credenciales reales en el repositorio.
+
+## Controles de seguridad
+
+Los archivos de `data/` no se sirven por HTTP. El servidor de desarrollo escucha en `127.0.0.1`; usar `--host` solo en una red de confianza. La configuración interna, los comunicados y los documentos requieren sesión; las API filtran el contenido según los proyectos del usuario.
+
+El servidor sanitiza los documentos HTML al guardarlos y al leerlos, incluidos los anteriores. Conserva estilos integrados y bloquea scripts, formularios y contenido ejecutable. Los documentos se entregan con una política CSP restrictiva y sin caché compartida. Las importaciones HTTPS validan las direcciones públicas en cada conexión y redirección y limitan las descargas a 50 MiB.
+
+Las solicitudes tienen un límite de 64 MiB (8 KiB en autenticación). El login aplica límites temporales por cuenta y dirección de conexión, y un máximo de cuatro verificaciones simultáneas. Detrás de Caddy, la dirección de conexión corresponde al proxy: el límite por dirección se comparte entre usuarios; no se confía en cabeceras de IP enviadas por el cliente. Los cambios de contraseña renuevan la sesión actual y revocan las anteriores; los restablecimientos revocan todas las sesiones del usuario.
+
+Para comprobar estos controles con datos ficticios en directorios temporales:
+
+```sh
+npm run test:security
+npm audit
+```
+
+Las pruebas cubren desarrollo y vista previa de producción. El servidor publicado y la configuración efectiva de HTTPS deben verificarse después del despliegue.

@@ -389,32 +389,32 @@ const procesos = [
   {
     title: "Crear una cuenta",
     category: "Onboarding",
-    url: "https://t90171296805.p.clickup-attachments.com/t90171296805/f8d616ad-6adc-4206-bdfe-3ae0d2cd8a01/crear-cuenta.html?view=open",
+    url: "",
   },
   {
     title: "Recuperar contraseña",
     category: "Onboarding",
-    url: "https://t90171296805.p.clickup-attachments.com/t90171296805/b164cc82-2985-4aec-a6a9-cf6615091996/olvide-contrasena.html?view=open",
+    url: "",
   },
   {
     title: "Cancelar una cuenta",
     category: "Onboarding",
-    url: "https://t90171296805.p.clickup-attachments.com/t90171296805/b20582d2-3f75-4877-8642-78abeed524e0/cierre-de-cuenta.html?view=open",
+    url: "",
   },
   {
     title: "Transferencias",
     category: "Operaciones",
-    url: "https://docs.google.com/document/d/1ztv_-mfXZwmO_xzGzkvD-OsCxOB18LJxX0p7sCswG2A/edit?tab=t.0",
+    url: "",
   },
   {
     title: "Caja de ahorro",
     category: "Operaciones",
-    url: "https://docs.google.com/document/d/1HA9JvqGeEDT11_4XrZl-2XajGBik_GaDrza9lOAHyis/edit?tab=t.0",
+    url: "",
   },
   {
     title: "Protocolo de Fraudes",
     category: "Seguridad",
-    url: "https://docs.google.com/document/d/1YDXSBFNYAm4CdIRBU7kN0UoQ9SMn9XpqGTXZJnzCQbc/edit?tab=t.0",
+    url: "",
   },
 ];
 
@@ -445,14 +445,14 @@ const configuracionInicial = {
   faqLinkTitle: "Preguntas frecuentes",
   faqLinkText: "Consultar documentación →",
   faqIcon: "support",
-  faqUrl: "https://docs.google.com/document/d/1B9Ok1MzBvZKjzPg7hRkLyQGoFPHmBASRWv_NWv4bPGE/edit?tab=t.0",
+  faqUrl: "",
   faqContent: "",
   suggestionsTitle: "Sugerencias",
   suggestionsDescription: "Ayudanos a mejorar el manual compartiendo tus ideas y propuestas.",
   suggestionsLinkTitle: "Enviar una sugerencia",
   suggestionsLinkText: "Abrir formulario →",
   suggestionsIcon: "sparkles",
-  suggestionsUrl: "https://docs.google.com/forms/d/e/1FAIpQLSfODSKkrw6Pj0llPeG1H6a5OB9EBdxnpEMpY5dn_1MHOLm0yw/viewform?usp=preview",
+  suggestionsUrl: "",
   footerBrand: "ORBITAL WALLET",
   footerNote: "Uso Interno - Desarrollado por Alvaro Villalba",
   categories: categorias,
@@ -515,7 +515,7 @@ const documentosPorCategoria = {
       {
         icon: "🏛️",
         title: "Manual de Bancard",
-        url: "https://docs.google.com/document/d/1Nn3zZX0V4zhfRDXlR5QFcmQEqcHsN-Pmu3kcBAHjlPQ/edit?tab=t.0",
+        url: "",
       },
     ],
   },
@@ -523,7 +523,7 @@ const documentosPorCategoria = {
     icon: "🛡️",
     title: "Seguridad",
     description: "Validaciones y procedimientos relacionados con casos especiales de seguridad.",
-    documents: [{ icon: "🔒", title: "Protocolo de Fraudes", url: "https://docs.google.com/document/d/1YDXSBFNYAm4CdIRBU7kN0UoQ9SMn9XpqGTXZJnzCQbc/edit?tab=t.0" }],
+    documents: [{ icon: "🔒", title: "Protocolo de Fraudes", url: "" }],
   },
   procedimientos: {
     icon: "📚",
