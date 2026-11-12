@@ -43,9 +43,14 @@ test('API and static protections work in development and production preview', as
       const passwordHash = 'test-salt:' + scryptSync(password, 'test-salt', 64).toString('hex')
       write('data/usuarios.json', [
         { username: 'admin', role: 'administrador', projects: ['wallet', 'pay'], passwordHash },
+        { username: 'admin-lock', role: 'administrador', projects: ['wallet', 'pay'], passwordHash },
         { username: 'agent', role: 'agente', projects: ['wallet'], mustChangePassword: true, passwordHash },
+        { username: 'agent-lock', role: 'agente', projects: ['wallet'], passwordHash },
         { username: 'pay-only', role: 'agente', projects: ['pay'], passwordHash },
+        { username: 'sira-agent', role: 'agente', projects: ['wallet'], passwordHash },
       ])
+      write('data/modulos.json', [{ id: 'sira-pay', name: 'SiraPay', description: 'SiraPay' }])
+      write('data/portales.json', [])
       write('data/usuarios-sesiones.json', [])
       write('data/site-config.json', { categories: [{ target: 'review', documents: [] }], faqContent: 'private-wallet', processes: [{ title: 'private-process' }], mainLogoUrl: '' })
       write('data/comunicados.json', [{ project: 'wallet', message: 'private-wallet' }, { project: 'pay', message: 'private-pay' }])
@@ -66,10 +71,45 @@ test('API and static protections work in development and production preview', as
         for (const url of ['/data/usuarios.json', '/@fs/' + path.join(dir, 'data/usuarios.json'), '/public/document-assets/old.html', '/dist/document-assets/old.html']) assert.equal((await call(url)).status, 404, url)
         for (const url of ['/api/config', '/api/comunicados', '/document-assets/old.html']) assert.equal((await call(url)).status, 401, url)
         const adminCookie = await login('admin')
+        assert.equal((await call('/api/auth/change-password', { cookie: adminCookie, body: { password: 'Unverified-admin-password-123' } })).status, 401)
+        const addedModule = await call('/api/modulos', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: [
+          { id: 'sira-pay', name: 'SiraPay', description: 'SiraPay' },
+          { id: 'portal-nuevo', name: 'Portal nuevo', description: 'Portal de prueba' },
+        ] })
+        assert.equal(addedModule.status, 200)
+        const savedPermissions = await call('/api/usuarios', { cookie: adminCookie, method: 'POST', headers: { 'x-admin-password': password }, body: [
+          { username: 'admin', role: 'administrador', projects: ['wallet', 'pay'] },
+          { username: 'admin-lock', role: 'administrador', projects: ['wallet', 'pay'] },
+          { username: 'agent', role: 'agente', projects: ['wallet'] },
+          { username: 'agent-lock', role: 'agente', projects: ['wallet'] },
+          { username: 'pay-only', role: 'agente', projects: ['pay'] },
+          { username: 'sira-agent', role: 'agente', projects: ['sira-pay', 'portal-nuevo'] },
+        ] })
+        assert.equal(savedPermissions.status, 200)
+        const siraCookie = await login('sira-agent')
+        assert.deepEqual((await (await call('/api/modulos', { cookie: siraCookie })).json()).map((module) => module.id), ['sira-pay', 'portal-nuevo'])
+        const savedPortals = await call('/api/portales', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: [
+          { id: 'wallet-link', name: 'Wallet', url: 'https://wallet.example', project: 'wallet' },
+          { id: 'sira-link', name: 'SiraPay', url: 'https://sira.example', project: 'sira-pay' },
+          { id: 'new-link', name: 'Portal nuevo', url: 'https://nuevo.example', project: 'portal-nuevo' },
+        ] })
+        assert.equal(savedPortals.status, 200)
+        assert.deepEqual((await (await call('/api/portales', { cookie: siraCookie })).json()).map((portal) => portal.id), ['sira-link', 'new-link'])
         const doc = await call('/document-assets/old.html', { cookie: adminCookie })
         assert.equal(doc.status, 200)
         assert.match(doc.headers.get('content-security-policy'), /script-src 'none'/)
         assert.doesNotMatch(await doc.text(), /<script|onclick/)
+        const imageUpload = (cookie, headers = {}) => fetch(base + '/api/documentos/imagen', {
+          method: 'POST',
+          headers: { 'Content-Type': 'image/png', ...(cookie ? { Cookie: cookie } : {}), ...headers },
+          body: Buffer.from('not-a-real-png'),
+        })
+        assert.equal((await imageUpload()).status, 403)
+        const agentCookie = await login('agent')
+        assert.equal((await imageUpload(agentCookie)).status, 403)
+        assert.equal((await imageUpload(adminCookie)).status, 401)
+        assert.equal((await imageUpload(adminCookie, { 'x-admin-password': password, 'Content-Type': 'text/plain' })).status, 415)
+        assert.equal((await imageUpload(adminCookie, { 'x-admin-password': password })).status, 400)
         const saved = await call('/api/documentos/guardar-html', { cookie: adminCookie, headers: { 'x-admin-password': password }, body: { categoryTarget: 'review', title: 'New', html: '<html><script>bad()</script><p>New document</p></html>', preserveHtml: true } })
         assert.equal(saved.status, 200)
         const { originalHtmlUrl } = await saved.json()
@@ -82,16 +122,42 @@ test('API and static protections work in development and production preview', as
         assert.equal(streamed.status, 413)
         assert.equal((await call('/api/auth/login', { body: { username: 'admin', password }, headers: { Origin: 'https://evil.example' } })).status, 403)
         const payCookie = await login('pay-only')
+        assert.deepEqual((await (await call('/api/modulos', { cookie: payCookie })).json()).map((module) => module.id), [])
         const payConfig = await (await call('/api/config', { cookie: payCookie })).json()
         assert.deepEqual(payConfig.categories, [])
         assert.equal(payConfig.faqContent, '')
         assert.deepEqual((await (await call('/api/comunicados', { cookie: payCookie })).json()).map(x => x.project), ['pay'])
-        for (const action of ['block', 'unlock']) {
-          const result = await call('/api/admin/users/' + action, { cookie: adminCookie, headers: { 'x-admin-password': password }, body: { username: 'pay-only' } })
-          assert.equal(result.status, 200)
+        const loginFailures = async (username, expectedLevel, expectedStatus) => {
+          const outcomes = []
+          for (let index = 0; index < 3; index++) outcomes.push(await call('/api/auth/login', { body: { username, password: 'wrong-password' } }))
+          const stored = JSON.parse(fs.readFileSync(path.join(dir, 'data/usuarios.json'), 'utf8'))
+          const lockedUser = stored.find((user) => user.username === username)
+          assert.deepEqual(outcomes.map((response) => response.status), [401, 401, 423], JSON.stringify(lockedUser))
+          assert.equal(lockedUser.locked, true)
+          assert.equal(lockedUser.lockoutLevel, expectedLevel)
+          if (expectedStatus === 'permanente') {
+            assert.equal(lockedUser.permanentLock, true)
+            assert.equal(lockedUser.lockedUntil, null)
+          } else {
+            assert.equal(lockedUser.permanentLock, false)
+            const duration = Date.parse(lockedUser.lockedUntil) - Date.now()
+            assert.ok(duration > 0 && duration <= expectedStatus + 1000)
+          }
         }
-        assert.equal((await call('/api/auth/session', { cookie: payCookie })).status, 401)
-        const agentCookie = await login('agent')
+        await loginFailures('agent-lock', 1, 5 * 60 * 1000)
+        await loginFailures('admin-lock', 1, 5 * 60 * 1000)
+        let storedUsers = JSON.parse(fs.readFileSync(path.join(dir, 'data/usuarios.json'), 'utf8'))
+        storedUsers = storedUsers.map((user) => user.username === 'admin-lock' ? { ...user, lockedUntil: new Date(Date.now() - 1000).toISOString() } : user)
+        fs.writeFileSync(path.join(dir, 'data/usuarios.json'), JSON.stringify(storedUsers, null, 2))
+        await loginFailures('admin-lock', 2, 10 * 60 * 1000)
+        storedUsers = JSON.parse(fs.readFileSync(path.join(dir, 'data/usuarios.json'), 'utf8'))
+        storedUsers = storedUsers.map((user) => user.username === 'admin-lock' ? { ...user, lockedUntil: new Date(Date.now() - 1000).toISOString() } : user)
+        fs.writeFileSync(path.join(dir, 'data/usuarios.json'), JSON.stringify(storedUsers, null, 2))
+        await loginFailures('admin-lock', 3, 'permanente')
+        const restoredAdmin = await call('/api/admin/users/unlock', { cookie: adminCookie, headers: { 'x-admin-password': password }, body: { username: 'admin-lock' } })
+        assert.equal(restoredAdmin.status, 200)
+        assert.equal((await (await call('/api/auth/login', { body: { username: 'admin-lock', password } })).json()).user.role, 'administrador')
+        assert.equal((await call('/api/auth/session', { cookie: payCookie })).status, 200)
         assert.equal((await call('/api/config', { cookie: agentCookie })).status, 403)
         const changed = await call('/api/auth/change-password', { cookie: agentCookie, body: { password: 'New-fixture-password-456' } })
         assert.equal(changed.status, 200)
@@ -104,8 +170,8 @@ test('API and static protections work in development and production preview', as
         const reset = await call('/api/admin/users/reset-password', { cookie: adminCookie, headers: { 'x-admin-password': password }, body: { username: 'agent', password: 'Temporary-fixture-password-789' } })
         assert.equal(reset.status, 200)
         assert.equal((await call('/api/auth/session', { cookie: newCookie })).status, 401)
-        for (let i = 0; i < 10; i++) assert.equal((await call('/api/auth/login', { body: { username: 'admin', password: 'wrong' } })).status, 401)
-        assert.equal((await call('/api/auth/login', { body: { username: 'admin', password: 'wrong' } })).status, 429)
+        for (let i = 0; i < 10; i++) assert.equal((await call('/api/auth/login', { body: { username: 'unknown-rate-limit', password: 'wrong' } })).status, 401)
+        assert.equal((await call('/api/auth/login', { body: { username: 'unknown-rate-limit', password: 'wrong' } })).status, 429)
       } finally {
         if (server?.close) await server.close()
         else if (server) await new Promise(resolve => { server.httpServer.close(resolve); server.httpServer.closeAllConnections() })

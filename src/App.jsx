@@ -37,8 +37,32 @@ function formatSessionTimestamp(value) {
   return new Intl.DateTimeFormat("es-PY", { dateStyle: "short", timeStyle: "short", timeZone: "America/Asuncion" }).format(new Date(value));
 }
 
+async function parseAdminHistoryResponse(response, fallback) {
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error("El servidor respondió en un formato no válido. Recargá la versión actualizada de la plataforma."); }
+  if (!response.ok) throw new Error(result.error || fallback);
+  return result;
+}
+
+function downloadHistoryCsv(fileName, columns, rows) {
+  const escape = (value) => {
+    let text = String(value ?? "");
+    if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const csv = `\uFEFF${[columns, ...rows].map((row) => row.map(escape).join(",")).join("\r\n")}`;
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function PortalDirectory({ project, manage = false }) {
   const [portals, setPortals] = useState([]);
+  const [modules, setModules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,10 +80,18 @@ function PortalDirectory({ project, manage = false }) {
     setError("");
     setLoading(false);
   };
-  useEffect(() => { refreshPortals().catch((cause) => { setError(cause.message || "No se pudieron cargar los portales."); setLoading(false); }); }, []);
-  useSharedPolling(() => refreshPortals().catch((cause) => setError(cause.message || "No se pudieron actualizar los portales.")), !saving);
+  const refreshModules = async () => {
+    const response = await fetch("/api/modulos", { cache: "no-cache" });
+    if (!response.ok) throw new Error("No se pudieron cargar los módulos disponibles.");
+    const items = await response.json();
+    setModules(Array.isArray(items) ? items : []);
+  };
+  useEffect(() => { Promise.all([refreshPortals(), refreshModules()]).catch((cause) => { setError(cause.message || "No se pudieron cargar los portales."); setLoading(false); }); }, []);
+  useSharedPolling(() => Promise.all([refreshPortals(), refreshModules()]).catch((cause) => setError(cause.message || "No se pudieron actualizar los portales.")), !saving);
 
   const visiblePortals = portals.filter((portal) => manage || portal.project === project);
+  const moduleOptions = [{ id: "wallet", name: "Orbital Wallet" }, { id: "pay", name: "Orbital Pay" }, ...modules.filter((module) => module?.id && !["wallet", "pay"].includes(module.id))];
+  const moduleName = (id) => moduleOptions.find((module) => module.id === id)?.name || id;
   const resetForm = () => { setEditingId(""); setName(""); setUrl(""); setDescription(""); setSelectedProject(project || "wallet"); };
   const savePortals = async (next) => {
     setSaving(true);
@@ -86,11 +118,11 @@ function PortalDirectory({ project, manage = false }) {
       <label>Nombre del portal<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. BackOffice" maxLength="120" required /></label>
       <label>Enlace<input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." maxLength="2000" required /></label>
       <label>Descripción<input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Opcional" maxLength="300" /></label>
-      <label>Módulo<select value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="wallet">Orbital Wallet</option><option value="pay">Orbital Pay</option></select></label>
+      <label>Módulo<select value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}>{moduleOptions.map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}</select></label>
       <div className="portal-actions"><button type="submit" disabled={saving}>{saving ? "Guardando…" : editingId ? "Guardar cambios" : "Agregar portal"}</button>{editingId && <button className="portal-cancel" type="button" onClick={resetForm}>Cancelar</button>}</div>
     </form>}
     {error && <p className="portal-message" role="alert">{error}</p>}
-    {loading ? <p className="portal-empty">Cargando portales…</p> : visiblePortals.length ? <div className="portal-grid">{visiblePortals.map((portal) => <article className="portal-card" key={portal.id}><span className="portal-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></svg></span>{manage && <small>{portal.project === "pay" ? "ORBITAL PAY" : "ORBITAL WALLET"}</small>}<h3>{portal.name}</h3>{portal.description && <p>{portal.description}</p>}<a href={portal.url} target="_blank" rel="noopener noreferrer">Abrir portal <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></svg></a>{manage && <div className="portal-card-actions"><button type="button" onClick={() => beginEdit(portal)}>Editar</button><button type="button" onClick={() => savePortals(portals.filter((item) => item.id !== portal.id))}>Eliminar</button></div>}</article>)}</div> : <p className="portal-empty">{manage ? "Todavía no hay portales. Agregá el primero desde este formulario." : "Todavía no hay portales disponibles para este módulo."}</p>}
+    {loading ? <p className="portal-empty">Cargando portales…</p> : visiblePortals.length ? <div className="portal-grid">{visiblePortals.map((portal) => <article className="portal-card" key={portal.id}><span className="portal-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></svg></span>{manage && <small>{moduleName(portal.project).toLocaleUpperCase("es-PY")}</small>}<h3>{portal.name}</h3>{portal.description && <p>{portal.description}</p>}<a href={portal.url} target="_blank" rel="noopener noreferrer">Abrir portal <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></svg></a>{manage && <div className="portal-card-actions"><button type="button" onClick={() => beginEdit(portal)}>Editar</button><button type="button" onClick={() => savePortals(portals.filter((item) => item.id !== portal.id))}>Eliminar</button></div>}</article>)}</div> : <p className="portal-empty">{manage ? "Todavía no hay portales. Agregá el primero desde este formulario." : "Todavía no hay portales disponibles para este módulo."}</p>}
   </section>;
 }
 
@@ -588,8 +620,18 @@ function Header({ content, username = "" }) {
   const isModuleSelector = currentPath === "/modulos" || currentPath === "/admin";
   const moduleHref = isAdminMode ? "/admin" : "/modulos";
   const theme = "dark";
-  const isPlatformModuleSelector = currentPath === "/modulos" || currentPath === "/admin" || currentPath === "/admin/usuarios" || (currentPath === "/" && !activeUsername);
-  const configuredLogo = isPlatformModuleSelector ? content.mainLogoUrl : currentPath.includes("pay") ? content.payLogoUrl : content.logoUrl;
+  const isWalletModule = (currentPath === "/" && Boolean(activeUsername))
+    || currentPath === "/admin/wallet"
+    || currentPath === "/admin/contenido"
+    || currentPath === "/admin/nuevo"
+    || currentPath === "/admin/historial"
+    || currentPath === "/admin/simulador-orbital-wallet-app"
+    || currentPath === "/simulador-orbital-wallet-app"
+    || currentPath.startsWith("/admin/documento/")
+    || currentPath.startsWith("/documentos/")
+    || currentPath.startsWith("/comunicados");
+  const sharedSolutionsLogo = content.payLogoUrl || "/orbital-solutions-transparent.png";
+  const configuredLogo = isWalletModule && !currentPath.includes("pay") ? content.logoUrl : sharedSolutionsLogo;
   const activeLogo = configuredLogo || logo;
 
   useLayoutEffect(() => {
@@ -673,7 +715,7 @@ function Header({ content, username = "" }) {
         {isAgent && <AgentNotificationsPanel username={activeUsername} />}
       </div>
       <div className="hero-content">
-        <img src={activeLogo} alt={currentPath.startsWith("/portal/") ? content.headerSubtitle || "Logo del portal" : isPlatformModuleSelector ? "Plataforma Orbital" : currentPath.includes("pay") ? "Orbital Pay" : "Orbital Wallet"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
+        <img src={activeLogo} alt={isWalletModule && !currentPath.includes("pay") ? "Orbital Wallet" : "Orbital Solutions"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
         <div>
           <p>{content.headerSubtitle}</p>
         </div>
@@ -1279,18 +1321,19 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [authenticated, setAuthenticated] = useState(() => Boolean(leerSesionAdmin()) && leerRolSesionAdmin() === ADMIN_ROLE);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
   const [resetUsername, setResetUsername] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [savingPasswordReset, setSavingPasswordReset] = useState(false);
   const [passwordResetMessage, setPasswordResetMessage] = useState("");
   const [passwordResetSaved, setPasswordResetSaved] = useState(false);
   const [generatedUsername, setGeneratedUsername] = useState("");
-  const [generatedPassword, setGeneratedPassword] = useState("");
   const [generatedRole, setGeneratedRole] = useState(AGENT_ROLE);
   const [adminUsers, setAdminUsers] = useState(() => leerUsuariosAdmin());
   const [sessionHistory, setSessionHistory] = useState([]);
   const [sessionHistoryError, setSessionHistoryError] = useState("");
+  const [loginAttemptsHistory, setLoginAttemptsHistory] = useState([]);
+  const [loginAttemptsError, setLoginAttemptsError] = useState("");
+  const [exportingHistory, setExportingHistory] = useState("");
   const [generatedProjects, setGeneratedProjects] = useState(["wallet", "pay"]);
   const [availablePortals, setAvailablePortals] = useState([]);
   const [savingUserChanges, setSavingUserChanges] = useState(false);
@@ -1309,27 +1352,96 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   }, [authenticated]);
   useEffect(() => {
     if (!authenticated) return;
-    fetch("/api/modulos", { cache: "no-cache" }).then((response) => response.ok ? response.json() : []).then((items) => setAvailablePortals(Array.isArray(items) ? items : [])).catch(() => null);
+    let cancelled = false;
+    const loadAvailablePortals = async () => {
+      try {
+        const response = await fetch("/api/modulos", { cache: "no-cache" });
+        if (!response.ok) return;
+        const items = await response.json();
+        if (!cancelled) setAvailablePortals(Array.isArray(items) ? items : []);
+      } catch { /* Una falla temporal mantiene disponibles los permisos cargados. */ }
+    };
+    loadAvailablePortals();
+    const timer = window.setInterval(loadAvailablePortals, 15000);
+    window.addEventListener("focus", loadAvailablePortals);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", loadAvailablePortals);
+    };
   }, [authenticated]);
   useEffect(() => {
     if (!authenticated || adminSection !== "password") return undefined;
     let cancelled = false;
-    const loadSessionHistory = async () => {
+    const loadSecurityHistory = async () => {
       try {
-        const response = await fetch("/api/admin/users/session-history", { cache: "no-cache" });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "No se pudo cargar el historial de sesiones.");
-        if (!cancelled) { setSessionHistory(Array.isArray(result) ? result : []); setSessionHistoryError(""); }
-      } catch (error) { if (!cancelled) setSessionHistoryError(error.message); }
+        const [sessionsResponse, attemptsResponse] = await Promise.all([
+          fetch("/api/admin/users/session-history", { cache: "no-cache" }),
+          fetch("/api/admin/users/login-attempts", { cache: "no-cache" }),
+        ]);
+        const [sessions, attempts] = await Promise.all([
+          parseAdminHistoryResponse(sessionsResponse, "No se pudo cargar el historial de sesiones."),
+          parseAdminHistoryResponse(attemptsResponse, "No se pudo cargar el historial de intentos."),
+        ]);
+        if (!cancelled) {
+          setSessionHistory(Array.isArray(sessions) ? sessions : []);
+          setSessionHistoryError("");
+          setLoginAttemptsHistory(Array.isArray(attempts) ? attempts : []);
+          setLoginAttemptsError("");
+        }
+      } catch (error) { if (!cancelled) { setSessionHistoryError(error.message); setLoginAttemptsError(error.message); } }
     };
-    loadSessionHistory();
-    const timer = window.setInterval(loadSessionHistory, 15000);
+    loadSecurityHistory();
+    const timer = window.setInterval(loadSecurityHistory, 15000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [authenticated, adminSection]);
   useSharedPolling(() => {
     if (authenticated && !userChangesPending && !savingUserChanges && !temporaryPassword && !savingPasswordReset) return obtenerUsuariosAdmin().then(setAdminUsers);
     return undefined;
   }, authenticated && !userChangesPending && !savingUserChanges && !temporaryPassword && !savingPasswordReset, 15000);
+
+  const exportSecurityHistory = async (kind, format) => {
+    const sessions = kind === "sessions";
+    const columns = sessions
+      ? ["Usuario", "Nombre", "Rol", "Ingreso", "Salida", "Estado"]
+      : ["Usuario ingresado", "Fecha y hora", "Resultado", "Tipo de bloqueo", "Bloqueado hasta"];
+    const data = sessions ? sessionHistory : loginAttemptsHistory;
+    if (!data.length) return;
+    const rows = sessions
+      ? data.map((entry) => [entry.username, entry.displayName, entry.role === ADMIN_ROLE ? "Administrador" : "Agente", formatSessionTimestamp(entry.loginAt), formatSessionTimestamp(entry.logoutAt), entry.logoutAt ? (entry.logoutReason || "Cerrada") : "Activa"])
+      : data.map((entry) => [entry.username, formatSessionTimestamp(entry.attemptedAt), entry.result, entry.blockType === "permanente" ? "Permanente" : entry.blockType === "temporal" ? "Temporal" : "—", entry.blockedUntil ? formatSessionTimestamp(entry.blockedUntil) : "—"]);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const stem = `orbital-${sessions ? "registro-sesiones" : "intentos-acceso"}-${stamp}`;
+    if (format === "csv") {
+      downloadHistoryCsv(`${stem}.csv`, columns, rows);
+      return;
+    }
+    setExportingHistory(kind);
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Orbital Solutions";
+      workbook.created = new Date();
+      const worksheet = workbook.addWorksheet(sessions ? "Registro de sesiones" : "Intentos fallidos");
+      worksheet.addRow(columns);
+      rows.forEach((row) => worksheet.addRow(row));
+      worksheet.columns = columns.map((header, index) => ({ header, key: `column${index}`, width: Math.min(42, Math.max(16, header.length + 4)) }));
+      worksheet.views = [{ state: "frozen", ySplit: 1 }];
+      worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
+      worksheet.getRow(1).height = 24;
+      worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF27202B" } };
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${stem}.xlsx`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      window.alert("No se pudo preparar el archivo Excel.");
+    } finally { setExportingHistory(""); }
+  };
 
   const authenticate = async (event) => {
     event.preventDefault();
@@ -1361,33 +1473,12 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     }
   };
 
-  const changePassword = async (event) => {
-    event.preventDefault();
-    if (newPassword.trim().length < 8) {
-      window.alert("La contraseña debe tener al menos 8 caracteres.");
-      return;
-    }
-
-    const response = await fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: newPassword.trim() }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      window.alert(result.error || "No se pudo guardar la contraseña.");
-      return;
-    }
-    setNewPassword("");
-    window.alert("Contraseña actualizada correctamente.");
-  };
-
   const createUser = async (event) => {
     event.preventDefault();
     const nombre = generatedUsername.trim();
-    const clave = generatedPassword.trim();
-    if (nombre.length < 3 || clave.length < 8) {
-      window.alert("El usuario debe tener al menos 3 caracteres y la contraseña 8.");
+    const clave = generarPassword();
+    if (nombre.length < 3) {
+      window.alert("El usuario debe tener al menos 3 caracteres.");
       return;
     }
     if (generatedRole === AGENT_ROLE && generatedProjects.length === 0) {
@@ -1406,16 +1497,13 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       const savedUsers = await guardarUsuariosAdmin(usuariosActualizados);
       setAdminUsers(savedUsers);
       setGeneratedUsername("");
-      setGeneratedPassword("");
       setGeneratedRole(AGENT_ROLE);
       setGeneratedProjects(["wallet", "pay"]);
-      window.alert(`Usuario creado: ${nombre}\nContraseña: ${clave}`);
+      window.alert(`Usuario creado: ${nombre}\nContraseña generada: ${clave}\nDeberá cambiarla en su primer inicio de sesión.`);
     } catch {
       window.alert("No se pudieron guardar los usuarios en el servidor compartido.");
     }
   };
-
-  const fillGeneratedPassword = () => setGeneratedPassword(generarPassword());
 
   const updateUserRole = (usernameToUpdate, role) => {
     if (role === AGENT_ROLE && adminUsers.filter((usuario) => usuario.role === ADMIN_ROLE).length <= 1) {
@@ -1513,10 +1601,12 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   };
 
   const unlockRegisteredUser = async (usernameToUnlock) => {
+    const password = await requestPassword("Ingresá tu contraseña para restablecer el bloqueo permanente.");
+    if (!password) return;
     try {
       const response = await fetch("/api/admin/users/unlock", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-admin-password": encodeURIComponent(password) },
         body: JSON.stringify({ username: usernameToUnlock }),
       });
       const result = await response.json();
@@ -1527,25 +1617,6 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       setAdminUsers((current) => current.map((user) => user.username === usernameToUnlock ? result.user : user));
     } catch {
       window.alert("No se pudo conectar con el servidor para desbloquear el usuario.");
-    }
-  };
-
-  const blockRegisteredUser = async (usernameToBlock) => {
-    if (!window.confirm(`¿Bloquear el acceso de ${usernameToBlock}?`)) return;
-    try {
-      const response = await fetch("/api/admin/users/block", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: usernameToBlock }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        window.alert(result.error || "No se pudo bloquear el usuario.");
-        return;
-      }
-      setAdminUsers((current) => current.map((user) => user.username === usernameToBlock ? result.user : user));
-    } catch {
-      window.alert("No se pudo conectar con el servidor para bloquear el usuario.");
     }
   };
 
@@ -1729,7 +1800,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     return (
       <div className="app" style={getBrandStyles(content)}>
         <Header content={adminSection === "password" ? { ...content, headerSubtitle: "Gestión de usuarios · Plataforma Orbital" } : content} />
-        <main className="admin-page">
+        <main className={`admin-page ${adminSection === "password" ? "admin-users-page" : ""}`}>
           <form className="admin-form admin-login" onSubmit={authenticate}>
             <h1>{adminSection === "password" ? "Administración de usuarios" : "Admin - Orbital Wallet"}</h1>
             <p>Acceso exclusivo para el administrador.</p>
@@ -1752,8 +1823,8 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   return (
     <div className="app" style={getBrandStyles(content)}>
       <Header content={adminSection === "password" ? { ...content, headerSubtitle: "Gestión de usuarios · Plataforma Orbital" } : content} admin username={sessionUsername} />
-      <main className="admin-page">
-        {adminSection && <NavigationLinks admin backHref={adminSection === "password" ? "/admin" : project === "pay" ? "/admin/pay" : "/admin/wallet"} />}
+      <main className={`admin-page ${adminSection === "password" ? "admin-users-page" : ""}`}>
+        {adminSection && <NavigationLinks admin backHref={adminSection === "password" || adminSection === "portales" ? "/admin" : project === "pay" ? "/admin/pay" : "/admin/wallet"} />}
         {!adminSection ? (
           <section className="admin-menu">
             <nav className="pay-nav wallet-module-nav"><a className="module-switch-link" href="/admin"><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ADMINISTRACIÓN / ORBITAL WALLET</span></nav>
@@ -1862,13 +1933,24 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
               <button type="button" onClick={saveTemporaryPassword} disabled={!temporaryPassword || savingPasswordReset}>{savingPasswordReset ? "Guardando…" : "Guardar cambios"}</button>
               {passwordResetSaved && resetUsername === sessionUsername && <button className="secondary-admin-button" type="button" onClick={() => window.location.assign("/cambiar-password")}>Continuar para cambiarla</button>}
             </form>
-            <form onSubmit={changePassword}>
-              <h3>Cambiar contraseña</h3>
-              <label>
-                Nueva contraseña
-                <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength="8" required />
-              </label>
-              <button type="submit">Guardar contraseña</button>
+            <form className="create-user-form" onSubmit={createUser}>
+              <h3>Crear nuevo usuario</h3>
+              <div className="admin-fields">
+                <label>
+                  Nombre de usuario
+                  <input type="text" value={generatedUsername} onChange={(event) => setGeneratedUsername(event.target.value)} minLength="3" required />
+                </label>
+                <label>
+                  Elegir rol
+                  <select className="admin-role-select" value={generatedRole} onChange={(event) => setGeneratedRole(event.target.value)}>
+                    <option value={AGENT_ROLE}>Agente</option>
+                    <option value={ADMIN_ROLE}>Administrador</option>
+                  </select>
+                </label>
+              </div>
+              {generatedRole === AGENT_ROLE && <fieldset className="create-user-projects"><legend>Módulos habilitados para el agente</legend><label><input type="checkbox" checked={generatedProjects.includes("wallet")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "wallet"])] : current.filter((project) => project !== "wallet"))} /> Orbital Wallet</label><label><input type="checkbox" checked={generatedProjects.includes("pay")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "pay"])] : current.filter((project) => project !== "pay"))} /> Orbital Pay</label>{availablePortals.map((portal) => <label key={portal.id}><input type="checkbox" checked={generatedProjects.includes(portal.id)} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, portal.id])] : current.filter((project) => project !== portal.id))} /> {portal.name}</label>)}</fieldset>}
+              <p className="generated-password-note">La contraseña se genera automáticamente y el usuario deberá cambiarla al ingresar.</p>
+              <div className="access-actions"><button type="submit">Crear usuario</button></div>
             </form>
           </div>
           <div className="admin-users-list">
@@ -1885,7 +1967,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                 <div className="admin-user-identity">
                   <strong>{usuario.username}</strong>
                   <small className={usuario.locked ? "admin-user-locked" : "admin-user-unlocked"}>
-                    {usuario.blockedByAdmin ? "Bloqueado manualmente por administración" : usuario.role === ADMIN_ROLE ? "Acceso activo · sin bloqueo por intentos fallidos" : usuario.locked ? "Bloqueado por intentos fallidos" : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos`}
+                    {usuario.permanentLock || usuario.blockedByAdmin
+                      ? "Bloqueo permanente · requiere restablecimiento administrativo"
+                      : usuario.locked
+                        ? `Bloqueo temporal hasta ${formatSessionTimestamp(usuario.lockedUntil)} · reincidencia ${usuario.lockoutLevel}/2`
+                        : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos · próximo bloqueo: ${usuario.lockoutLevel === 0 ? "5 min" : usuario.lockoutLevel === 1 ? "10 min" : "permanente"}`}
                   </small>
                   {(() => { const latestSession = sessionHistory.find((entry) => entry.username === usuario.username); return latestSession && <small className="admin-user-session-summary">Último ingreso: {formatSessionTimestamp(latestSession.loginAt)} · Última salida: {formatSessionTimestamp(latestSession.logoutAt)}</small>; })()}
                   {usuario.role === AGENT_ROLE && <fieldset className="admin-user-projects">
@@ -1900,43 +1986,24 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                     <option value={ADMIN_ROLE}>Administrador</option>
                     <option value={AGENT_ROLE}>Agente</option>
                   </select>
-                  {usuario.locked && <button className="secondary-admin-button" type="button" onClick={() => unlockRegisteredUser(usuario.username)}>Desbloquear</button>}
-                  {!usuario.locked && usuario.username !== sessionUsername && <button className="secondary-admin-button admin-block-user-button" type="button" onClick={() => blockRegisteredUser(usuario.username)}>Bloquear usuario</button>}
+                  {(usuario.permanentLock || usuario.blockedByAdmin) && <button className="secondary-admin-button" type="button" onClick={() => unlockRegisteredUser(usuario.username)}>Restablecer acceso</button>}
                   <button className="editor-delete-button" type="button" onClick={() => deleteRegisteredUser(usuario.username)}>Eliminar</button>
                 </div>
               </div>
             ))}
           </div>
-          <section className="admin-session-history" aria-labelledby="admin-session-history-title">
-            <div className="admin-session-history-heading"><div><h3 id="admin-session-history-title">Registro de sesiones</h3><p>Inicios y cierres de sesión por usuario, en horario de Paraguay.</p></div><span>{sessionHistory.length} registros</span></div>
+          <details className="admin-session-history">
+            <summary className="admin-session-history-heading"><div><h3>Registro de sesiones</h3><p>Inicios y cierres de sesión por usuario, en horario de Paraguay.</p></div><span>{sessionHistory.length} registros</span></summary>
+            <div className="admin-history-export-bar"><span>Descargá el historial completo ({sessionHistory.length} registros).</span><div><button type="button" onClick={() => exportSecurityHistory("sessions", "xlsx")} disabled={!sessionHistory.length || Boolean(exportingHistory)}>{exportingHistory === "sessions" ? "Preparando…" : "Exportar Excel"}</button><button type="button" onClick={() => exportSecurityHistory("sessions", "csv")} disabled={!sessionHistory.length || Boolean(exportingHistory)}>Exportar CSV</button></div></div>
             {sessionHistoryError && <p className="admin-session-history-error" role="alert">{sessionHistoryError}</p>}
             {sessionHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Ingreso</th><th>Salida</th><th>Estado</th></tr></thead><tbody>{sessionHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.displayName}<small>{entry.username}</small></td><td>{entry.role === ADMIN_ROLE ? "Administrador" : "Agente"}</td><td>{formatSessionTimestamp(entry.loginAt)}</td><td>{formatSessionTimestamp(entry.logoutAt)}</td><td><span className={entry.logoutAt ? "admin-session-ended" : "admin-session-active"}>{entry.logoutAt ? (entry.logoutReason || "Cerrada") : "Activa"}</span></td></tr>)}</tbody></table></div> : !sessionHistoryError && <p className="admin-session-history-empty">Todavía no hay sesiones registradas.</p>}
-          </section>
-          <form className="create-user-form" onSubmit={createUser}>
-            <h3>Crear nuevo usuario</h3>
-            <div className="admin-fields">
-              <label>
-                Nombre de usuario
-                <input type="text" value={generatedUsername} onChange={(event) => setGeneratedUsername(event.target.value)} minLength="3" required />
-              </label>
-              <label>
-                Contraseña
-                <input type="text" value={generatedPassword} onChange={(event) => setGeneratedPassword(event.target.value)} minLength="8" required />
-              </label>
-              <label>
-                Elegir rol
-                <select className="admin-role-select" value={generatedRole} onChange={(event) => setGeneratedRole(event.target.value)}>
-                  <option value={AGENT_ROLE}>Agente</option>
-                  <option value={ADMIN_ROLE}>Administrador</option>
-                </select>
-              </label>
-            </div>
-            {generatedRole === AGENT_ROLE && <fieldset className="create-user-projects"><legend>Módulos habilitados para el agente</legend><label><input type="checkbox" checked={generatedProjects.includes("wallet")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "wallet"])] : current.filter((project) => project !== "wallet"))} /> Orbital Wallet</label><label><input type="checkbox" checked={generatedProjects.includes("pay")} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, "pay"])] : current.filter((project) => project !== "pay"))} /> Orbital Pay</label>{availablePortals.map((portal) => <label key={portal.id}><input type="checkbox" checked={generatedProjects.includes(portal.id)} onChange={(event) => setGeneratedProjects((current) => event.target.checked ? [...new Set([...current, portal.id])] : current.filter((project) => project !== portal.id))} /> {portal.name}</label>)}</fieldset>}
-            <div className="access-actions">
-              <button className="secondary-admin-button" type="button" onClick={fillGeneratedPassword}>Generar contraseña</button>
-              <button type="submit">Crear usuario</button>
-            </div>
-          </form>
+          </details>
+          <details className="admin-session-history admin-login-attempts-history">
+            <summary className="admin-session-history-heading"><div><h3>Intentos fallidos de acceso</h3><p>Fecha y hora de credenciales rechazadas y bloqueos, en horario de Paraguay.</p></div><span>{loginAttemptsHistory.length} registros</span></summary>
+            <div className="admin-history-export-bar"><span>Descargá el historial completo ({loginAttemptsHistory.length} registros).</span><div><button type="button" onClick={() => exportSecurityHistory("attempts", "xlsx")} disabled={!loginAttemptsHistory.length || Boolean(exportingHistory)}>{exportingHistory === "attempts" ? "Preparando…" : "Exportar Excel"}</button><button type="button" onClick={() => exportSecurityHistory("attempts", "csv")} disabled={!loginAttemptsHistory.length || Boolean(exportingHistory)}>Exportar CSV</button></div></div>
+            {loginAttemptsError && <p className="admin-session-history-error" role="alert">{loginAttemptsError}</p>}
+            {loginAttemptsHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario ingresado</th><th>Fecha y hora</th><th>Resultado</th><th>Bloqueo</th></tr></thead><tbody>{loginAttemptsHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.username}</td><td>{formatSessionTimestamp(entry.attemptedAt)}</td><td>{entry.result}</td><td>{entry.blockType === "permanente" ? <span className="admin-login-lock-permanent">Permanente</span> : entry.blockType === "temporal" ? <span className="admin-login-lock-temporary">Temporal hasta {formatSessionTimestamp(entry.blockedUntil)}</span> : "—"}</td></tr>)}</tbody></table></div> : !loginAttemptsError && <p className="admin-session-history-empty">Todavía no hay intentos fallidos registrados.</p>}
+          </details>
         </section>}
 
         {adminSection === "contenido" && <section className="admin-form admin-content-form">
@@ -2717,7 +2784,7 @@ function App() {
               <h3>{categoria.title}</h3>
               <p>{categoria.description}</p>
               {categoria.content && <div className="category-extra-content">{categoria.content}</div>}
-              <a className="category-link" href={`/${categoria.target}`}>Ver procesos →</a>
+              <a className="category-link process-action" href={`/${categoria.target}`}><span>Ver procesos</span><b aria-hidden="true">→</b></a>
             </article>
           ))}
         </section>}

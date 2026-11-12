@@ -22,6 +22,7 @@ const notificationsFile = path.resolve(process.cwd(), 'data/notificaciones.json'
 const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
 const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
+const userLoginAttemptsFile = path.resolve(process.cwd(), 'data/usuarios-intentos-acceso.json')
 const authSessions = new Map()
 const scryptAsync = promisify(scrypt)
 const loginAttempts = new Map()
@@ -36,7 +37,7 @@ function revokeUserSessions(username) {
   }
 }
 
-function issueSession(user, response) {
+function issueSession(user, response, request) {
   for (const [token, session] of authSessions) {
     if (session.expiresAt <= Date.now()) {
       closeUserSession(session, 'Sesión vencida')
@@ -49,7 +50,8 @@ function issueSession(user, response) {
   history.push({ id: session.historyId, username: user.username, displayName: String(user.displayName || user.name || user.username), role: user.role, loginAt: new Date().toISOString(), logoutAt: null, logoutReason: null })
   fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
   authSessions.set(token, session)
-  response.setHeader('Set-Cookie', `orbital_admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
+  const isHttps = Boolean(request.socket?.encrypted || String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')
+  response.setHeader('Set-Cookie', `orbital_admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${isHttps ? '; Secure' : ''}`)
 }
 
 function allowLogin(key, limit) {
@@ -76,6 +78,20 @@ function readUserSessionHistory() {
     const history = JSON.parse(fs.readFileSync(userSessionHistoryFile, 'utf8'))
     return Array.isArray(history) ? history : []
   } catch { return [] }
+}
+
+function readUserLoginAttempts() {
+  if (!fs.existsSync(userLoginAttemptsFile)) return []
+  try {
+    const attempts = JSON.parse(fs.readFileSync(userLoginAttemptsFile, 'utf8'))
+    return Array.isArray(attempts) ? attempts : []
+  } catch { return [] }
+}
+
+function recordFailedLogin({ username, result, blockType = null, blockedUntil = null }) {
+  const attempts = readUserLoginAttempts()
+  attempts.push({ id: randomBytes(12).toString('hex'), username: String(username || '').trim() || '(vacío)', attemptedAt: new Date().toISOString(), result, blockType, blockedUntil })
+  fs.writeFileSync(userLoginAttemptsFile, JSON.stringify(attempts.slice(-5000), null, 2))
 }
 
 function closeUserSession(session, logoutReason = 'Cierre de sesión') {
@@ -134,8 +150,15 @@ function readUsers() {
       changed = true
     }
     user.failedAttempts = Number.isInteger(user.failedAttempts) ? user.failedAttempts : 0
+    if (!Number.isInteger(user.lockoutLevel) || user.lockoutLevel < 0) { user.lockoutLevel = 0; changed = true }
     user.locked = Boolean(user.locked)
     user.blockedByAdmin = Boolean(user.blockedByAdmin)
+    if (user.permanentLock !== Boolean(user.permanentLock || user.blockedByAdmin)) changed = true
+    user.permanentLock = Boolean(user.permanentLock || user.blockedByAdmin)
+    if (user.locked && !user.permanentLock && !user.lockedUntil) { user.permanentLock = true; changed = true }
+    if (user.permanentLock) user.locked = true
+    if (user.lockedUntil !== null && user.lockedUntil !== undefined && !Number.isFinite(Date.parse(user.lockedUntil))) { user.lockedUntil = null; changed = true }
+    else if (user.lockedUntil === undefined) { user.lockedUntil = null; changed = true }
     if (!Array.isArray(user.projects)) {
       user.projects = ['wallet', 'pay']
       changed = true
@@ -145,14 +168,49 @@ function readUsers() {
       if (projects.length !== user.projects.length) changed = true
       user.projects = projects
     }
-    if (user.role === 'administrador' && !user.blockedByAdmin && (user.failedAttempts !== 0 || user.locked)) {
-      user.failedAttempts = 0
-      user.locked = false
-      changed = true
-    }
   }
   if (changed) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
   return users
+}
+
+function clearExpiredLockout(user) {
+  if (!user?.locked || user.permanentLock || user.blockedByAdmin || !user.lockedUntil || Date.parse(user.lockedUntil) > Date.now()) return false
+  user.failedAttempts = 0
+  user.locked = false
+  user.lockedUntil = null
+  return true
+}
+
+function registerFailedPassword(user, users) {
+  user.failedAttempts = (Number.isInteger(user.failedAttempts) ? user.failedAttempts : 0) + 1
+  let blockType = null
+  let blockedUntil = null
+  let result = 'Credenciales incorrectas'
+  if (user.failedAttempts >= 3) {
+    user.failedAttempts = 0
+    user.lockoutLevel = (Number.isInteger(user.lockoutLevel) ? user.lockoutLevel : 0) + 1
+    user.locked = true
+    if (user.lockoutLevel === 1) {
+      blockType = 'temporal'
+      blockedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString()
+      result = 'Bloqueo temporal por 3 intentos fallidos (5 minutos)'
+    } else if (user.lockoutLevel === 2) {
+      blockType = 'temporal'
+      blockedUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+      result = 'Segundo bloqueo temporal por 3 intentos fallidos (10 minutos)'
+    } else {
+      user.permanentLock = true
+      result = 'Bloqueo permanente tras reincidir en intentos fallidos'
+      blockType = 'permanente'
+    }
+    user.lockedUntil = blockedUntil
+    revokeUserSessions(user.username)
+  } else {
+    result = `Credenciales incorrectas (${user.failedAttempts}/3)`
+  }
+  fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+  recordFailedLogin({ username: user.username, result, blockType, blockedUntil })
+  return { locked: user.locked, permanent: user.permanentLock, blockedUntil }
 }
 
 function safeUser(user) {
@@ -950,7 +1008,8 @@ function comunicadosApi() {
       server.middlewares.use('/api/portales', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
         const user = currentSessionUser(request)
-        if (!user || (user.role !== 'administrador' && !user.projects?.some((project) => ['wallet', 'pay'].includes(project)))) return sendJson(response, 403, { error: 'No tenés acceso a los portales.' })
+        const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
+        if (!user || (user.role !== 'administrador' && !user.projects?.some((project) => allowedProjects.has(project)))) return sendJson(response, 403, { error: 'No tenés acceso a los portales.' })
         if (!fs.existsSync(portalsFile)) fs.writeFileSync(portalsFile, '[]')
         if (request.method === 'GET') {
           const portals = JSON.parse(fs.readFileSync(portalsFile, 'utf8'))
@@ -959,7 +1018,7 @@ function comunicadosApi() {
         if (user.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar los portales.' })
         try {
           const portals = await readRequestBody(request)
-          if (!Array.isArray(portals) || portals.some((portal) => !portal || typeof portal.id !== 'string' || typeof portal.name !== 'string' || typeof portal.url !== 'string' || !['wallet', 'pay'].includes(portal.project) || !/^https?:\/\//i.test(portal.url))) return sendJson(response, 400, { error: 'Revisá los datos y la dirección de cada portal.' })
+          if (!Array.isArray(portals) || portals.some((portal) => !portal || typeof portal.id !== 'string' || typeof portal.name !== 'string' || typeof portal.url !== 'string' || !allowedProjects.has(portal.project) || !/^https?:\/\//i.test(portal.url))) return sendJson(response, 400, { error: 'Revisá los datos y la dirección de cada portal.' })
           fs.writeFileSync(portalsFile, JSON.stringify(portals, null, 2))
           return sendJson(response, 200, { ok: true })
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar los portales.' }) }
@@ -1516,38 +1575,82 @@ function comunicadosApi() {
         return sendJson(response, 200, readUserSessionHistory().sort((a, b) => new Date(b.loginAt) - new Date(a.loginAt)))
       })
 
+      server.middlewares.use('/api/admin/users/login-attempts', async (request, response, next) => {
+        if (request.method !== 'GET') return next()
+        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar los intentos de acceso.' })
+        return sendJson(response, 200, readUserLoginAttempts().sort((a, b) => new Date(b.attemptedAt) - new Date(a.attemptedAt)))
+      })
+
       server.middlewares.use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
           const { username, password } = await readRequestBody(request)
           if (typeof username !== 'string' || username.length > 120 || typeof password !== 'string' || password.length > 1024) return sendJson(response, 400, { error: 'Credenciales inválidas.' })
-          const accountKey = `account:${username.trim()}`
-          if (!allowLogin(`ip:${request.socket.remoteAddress}`, 60) || !allowLogin(accountKey, 10)) {
-            response.setHeader('Retry-After', '900')
+          const normalizedUsername = username.trim()
+          const ipKey = `ip:${request.socket.remoteAddress}`
+          const accountKey = `account:${normalizedUsername}`
+          let users = readUsers()
+          let user = users.find((item) => item.username === normalizedUsername)
+          if (user && clearExpiredLockout(user)) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          const ipAllowed = allowLogin(ipKey, 60)
+          if (!ipAllowed) {
+            const blockedUntilMs = loginAttempts.get(ipKey)?.until || Date.now() + LOGIN_WINDOW
+            const blockedUntil = new Date(blockedUntilMs).toISOString()
+            recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
+            response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
+            return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente más tarde.' })
+          }
+          if (user?.locked || user?.blockedByAdmin) {
+            const permanent = Boolean(user.permanentLock || user.blockedByAdmin)
+            const blockedUntilMs = user.lockedUntil ? Date.parse(user.lockedUntil) : 0
+            if (!permanent && blockedUntilMs > Date.now()) response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
+            recordFailedLogin({ username: normalizedUsername, result: permanent ? 'Intento de acceso a cuenta bloqueada permanentemente' : 'Intento durante bloqueo temporal', blockType: permanent ? 'permanente' : 'temporal', blockedUntil: user.lockedUntil })
+            return sendJson(response, 423, { error: permanent ? 'La cuenta está bloqueada permanentemente. Contactá a otro administrador para restablecer el acceso.' : `La cuenta está bloqueada temporalmente hasta ${new Date(user.lockedUntil).toLocaleString('es-PY', { timeZone: 'America/Asuncion' })}.` })
+          }
+          const accountAllowed = allowLogin(accountKey, 10)
+          if (!accountAllowed) {
+            const blockedUntilMs = loginAttempts.get(accountKey)?.until || Date.now() + LOGIN_WINDOW
+            const blockedUntil = new Date(blockedUntilMs).toISOString()
+            recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
+            response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
             return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente más tarde.' })
           }
           if (activeLogins >= 4) return sendJson(response, 429, { error: 'Intentá nuevamente en unos segundos.' })
-          let users = readUsers()
-          let user = users.find((item) => item.username === String(username || '').trim())
           const checkedHash = user?.passwordHash
           activeLogins++
           let valid
           try { valid = await verifyLoginPassword(password, user?.passwordHash) }
           finally { activeLogins-- }
           users = readUsers()
-          user = users.find((item) => item.username === username.trim())
+          user = users.find((item) => item.username === normalizedUsername)
           valid = valid && user?.passwordHash === checkedHash
-          if (!user) return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
-          if (user.blockedByAdmin) {
-            return sendJson(response, 423, { error: 'Tu usuario fue bloqueado por el administrador.' })
+          if (!user) {
+            recordFailedLogin({ username: normalizedUsername, result: 'Credenciales incorrectas' })
+            return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
           }
-          if (!valid) return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
+          if (clearExpiredLockout(user)) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          if (user.locked || user.blockedByAdmin) {
+            const permanent = Boolean(user.permanentLock || user.blockedByAdmin)
+            const blockedUntilMs = user.lockedUntil ? Date.parse(user.lockedUntil) : 0
+            if (!permanent && blockedUntilMs > Date.now()) response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
+            return sendJson(response, 423, { error: permanent ? 'La cuenta está bloqueada permanentemente. Contactá a otro administrador para restablecer el acceso.' : 'La cuenta está bloqueada temporalmente. Intentá nuevamente cuando finalice el plazo.' })
+          }
+          if (!valid) {
+            const lock = registerFailedPassword(user, users)
+            if (lock.locked) {
+              const permanent = lock.permanent
+              if (lock.blockedUntil) response.setHeader('Retry-After', String(Math.max(1, Math.ceil((Date.parse(lock.blockedUntil) - Date.now()) / 1000))))
+              return sendJson(response, 423, { error: permanent ? 'Cuenta bloqueada permanentemente tras reincidir en intentos fallidos. Contactá a otro administrador para restablecer el acceso.' : `Se alcanzaron 3 intentos fallidos. Cuenta bloqueada hasta ${new Date(lock.blockedUntil).toLocaleString('es-PY', { timeZone: 'America/Asuncion' })}.` })
+            }
+            return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
+          }
 
           user.failedAttempts = 0
           user.locked = false
+          user.lockedUntil = null
           fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
           loginAttempts.delete(accountKey)
-          issueSession(user, response)
+          issueSession(user, response, request)
           return sendJson(response, 200, { user: safeUser(user) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo procesar el inicio de sesión.' })
@@ -1571,7 +1674,7 @@ function comunicadosApi() {
         if (!actor) return sendJson(response, 401, { error: 'La sesión venció. Iniciá sesión nuevamente.' })
         try {
           const { password, currentPassword } = await readRequestBody(request)
-          if (actor.role !== 'administrador' && !actor.mustChangePassword && !await verifyPassword(String(currentPassword || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña actual no es correcta.' })
+          if (!actor.mustChangePassword && !await verifyPassword(String(currentPassword || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña actual no es correcta.' })
           if (typeof password !== 'string' || password.trim().length < 8) return sendJson(response, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' })
           const users = readUsers()
           const user = users.find((item) => item.username === actor.username)
@@ -1581,7 +1684,7 @@ function comunicadosApi() {
           user.locked = false
           fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
           revokeUserSessions(user.username)
-          issueSession(user, response)
+          issueSession(user, response, request)
           return sendJson(response, 200, { ok: true })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo guardar la nueva contraseña.' })
@@ -1601,6 +1704,9 @@ function comunicadosApi() {
           user.passwordHash = hashPassword(password)
           user.failedAttempts = 0
           user.locked = false
+          user.lockoutLevel = 0
+          user.lockedUntil = null
+          user.permanentLock = false
           user.blockedByAdmin = false
           user.mustChangePassword = true
           fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
@@ -1620,8 +1726,13 @@ function comunicadosApi() {
           const users = readUsers()
           const user = users.find((item) => item.username === username)
           if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
+          clearExpiredLockout(user)
+          if (!user.permanentLock && !user.blockedByAdmin) return sendJson(response, 409, { error: 'Los bloqueos temporales se levantan automáticamente al vencer.' })
           user.failedAttempts = 0
           user.locked = false
+          user.lockoutLevel = 0
+          user.lockedUntil = null
+          user.permanentLock = false
           user.blockedByAdmin = false
           fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
           return sendJson(response, 200, { ok: true, user: safeUser(user) })
@@ -1630,32 +1741,16 @@ function comunicadosApi() {
         }
       })
 
-      server.middlewares.use('/api/admin/users/block', async (request, response, next) => {
-        if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
-        if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
-        try {
-          const { username } = await readRequestBody(request)
-          if (username === actor.username) return sendJson(response, 400, { error: 'No podés bloquear tu propio usuario.' })
-          const users = readUsers()
-          const user = users.find((item) => item.username === username)
-          if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
-          user.locked = true
-          user.blockedByAdmin = true
-          fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
-          revokeUserSessions(user.username)
-          return sendJson(response, 200, { ok: true, user: safeUser(user) })
-        } catch {
-          return sendJson(response, 400, { error: 'No se pudo bloquear el usuario.' })
-        }
-      })
-
       server.middlewares.use('/api/usuarios', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
         const actor = currentSessionUser(request)
         if (request.method === 'GET') {
           if (!actor || actor.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
-          return sendJson(response, 200, readUsers().map(safeUser))
+          const users = readUsers()
+          let expired = false
+          for (const user of users) if (clearExpiredLockout(user)) expired = true
+          if (expired) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          return sendJson(response, 200, users.map(safeUser))
         }
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
@@ -1673,12 +1768,12 @@ function comunicadosApi() {
               ...(previous || {}),
               ...user,
               projects: Array.isArray(user.projects) ? [...new Set(user.projects)] : previous?.projects || ['wallet', 'pay'],
-              failedAttempts: Number.isInteger(user.failedAttempts) ? user.failedAttempts : previous?.failedAttempts || 0,
-              locked: typeof user.locked === 'boolean' ? user.locked : previous?.locked || false,
-            }
-            if (nextUser.role === 'administrador' && !nextUser.blockedByAdmin) {
-              nextUser.failedAttempts = 0
-              nextUser.locked = false
+              failedAttempts: previous?.failedAttempts || 0,
+              locked: previous?.locked || false,
+              lockoutLevel: previous?.lockoutLevel || 0,
+              lockedUntil: previous?.lockedUntil || null,
+              permanentLock: previous?.permanentLock || previous?.blockedByAdmin || false,
+              blockedByAdmin: previous?.blockedByAdmin || false,
             }
             if (typeof user.password === 'string' && user.password.length >= 8) {
               nextUser.passwordHash = hashPassword(user.password)

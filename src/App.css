@@ -2729,16 +2729,6 @@ main > .faq-section:first-child {
   font-size: 12px;
 }
 
-.admin-user-actions .admin-block-user-button {
-  border: 1px solid #f2c3a5;
-  background: #fff7ed;
-  color: #9a3412;
-}
-
-.admin-user-actions .admin-block-user-button:hover {
-  background: #ffedd5;
-}
-
 .admin-user-row select {
   min-width: 160px;
 }
@@ -2824,12 +2814,6 @@ main > .faq-section:first-child {
 .admin-password-form .admin-projects-full-access {
   background: #1b3b2e;
   color: #a7e5bf;
-}
-
-.admin-password-form .admin-user-actions .admin-block-user-button {
-  border-color: #77533b;
-  background: #30251d;
-  color: #ffca9a;
 }
 
 .admin-password-form .editor-delete-button {
@@ -3741,7 +3725,6 @@ footer small {
 :root[data-theme="light"] .admin-password-form .admin-user-unlocked { color: #718096; }
 :root[data-theme="light"] .admin-password-form .admin-user-locked { color: #b42332; }
 :root[data-theme="light"] .admin-password-form .admin-projects-full-access { background: #edf7f1; color: #286348; }
-:root[data-theme="light"] .admin-password-form .admin-user-actions .admin-block-user-button { border-color: #f2c3a5; background: #fff7ed; color: #9a3412; }
 :root[data-theme="light"] .admin-password-form .editor-delete-button { background: #fee2e2; color: #b91c1c; }
 :root[data-theme="light"] .admin-password-form .create-user-projects { border-color: #dce3e8; color: #172b4d; }
 
@@ -5454,32 +5437,28 @@ body {
 .app {
   --orbital-glow-primary: rgba(234, 75, 58, .19);
   --orbital-glow-secondary: rgba(224, 61, 109, .12);
-  --orbital-star: rgba(245, 245, 247, .13);
   background-color: var(--page-background-color, #05050a);
   background-image:
     var(--page-background-image, none),
     radial-gradient(ellipse 58rem 42rem at 8% -8%, var(--orbital-glow-primary), transparent 72%),
-    radial-gradient(ellipse 48rem 38rem at 100% 28%, var(--orbital-glow-secondary), transparent 75%),
-    radial-gradient(circle, var(--orbital-star) .7px, transparent .95px);
-  background-size: cover, auto, auto, 30px 30px;
-  background-position: center, left top, right top, 0 0;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+    radial-gradient(ellipse 48rem 38rem at 100% 28%, var(--orbital-glow-secondary), transparent 75%);
+  background-size: cover, auto, auto;
+  background-position: center, left top, right top;
+  background-repeat: no-repeat, no-repeat, no-repeat;
   background-attachment: fixed;
 }
 
 .app.pay-app {
   --orbital-glow-primary: rgba(224, 61, 109, .18);
   --orbital-glow-secondary: rgba(234, 75, 58, .12);
-  --orbital-star: rgba(255, 221, 225, .14);
   background-color: var(--page-background-color, #05050a);
   background-image:
     var(--page-background-image, none),
     radial-gradient(ellipse 58rem 42rem at 8% -8%, var(--orbital-glow-primary), transparent 72%),
-    radial-gradient(ellipse 48rem 38rem at 100% 28%, var(--orbital-glow-secondary), transparent 75%),
-    radial-gradient(circle, var(--orbital-star) .7px, transparent .95px);
-  background-size: cover, auto, auto, 30px 30px;
-  background-position: center, left top, right top, 0 0;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+    radial-gradient(ellipse 48rem 38rem at 100% 28%, var(--orbital-glow-secondary), transparent 75%);
+  background-size: cover, auto, auto;
+  background-position: center, left top, right top;
+  background-repeat: no-repeat, no-repeat, no-repeat;
   background-attachment: fixed;
 }
 
@@ -5496,11 +5475,10 @@ body {
   background-image:
     var(--page-background-image, none),
     radial-gradient(ellipse 58rem 42rem at 8% -8%, rgba(234, 75, 58, .10), transparent 72%),
-    radial-gradient(ellipse 48rem 38rem at 100% 28%, rgba(224, 61, 109, .07), transparent 75%),
-    radial-gradient(circle, rgba(23, 43, 77, .10) .7px, transparent .95px) !important;
-  background-size: cover, auto, auto, 30px 30px !important;
-  background-position: center, left top, right top, 0 0 !important;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat !important;
+    radial-gradient(ellipse 48rem 38rem at 100% 28%, rgba(224, 61, 109, .07), transparent 75%) !important;
+  background-size: cover, auto, auto !important;
+  background-position: center, left top, right top !important;
+  background-repeat: no-repeat, no-repeat, no-repeat !important;
   background-attachment: fixed !important;
 }
 
@@ -5877,11 +5855,10 @@ body {
     linear-gradient(rgba(244, 241, 237, .92), rgba(244, 241, 237, .92)),
     var(--page-background-image, none),
     radial-gradient(ellipse 58rem 42rem at 8% -8%, rgba(234, 75, 58, .08), transparent 72%),
-    radial-gradient(ellipse 48rem 38rem at 100% 28%, rgba(224, 61, 109, .06), transparent 75%),
-    radial-gradient(circle, rgba(23, 43, 77, .08) .7px, transparent .95px) !important;
-  background-size: auto, cover, auto, auto, 30px 30px !important;
-  background-position: center, center, left top, right top, 0 0 !important;
-  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat !important;
+    radial-gradient(ellipse 48rem 38rem at 100% 28%, rgba(224, 61, 109, .06), transparent 75%) !important;
+  background-size: auto, cover, auto, auto !important;
+  background-position: center, center, left top, right top !important;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat !important;
   background-attachment: fixed !important;
   color: #172b4d;
 }
@@ -5941,11 +5918,13 @@ body {
 }
 
 /* Expanded administration workspace for accounts and access history. */
-.admin-page > .admin-form.admin-password-form { width:min(100%,1440px); max-width:1440px; padding:clamp(24px,3vw,42px); }
+.admin-page.admin-users-page { width:min(calc(100% - 64px),1680px); max-width:1680px; margin:0 auto; }
+.admin-page.admin-users-page > .admin-form.admin-password-form { width:100%; max-width:none; padding:clamp(24px,3vw,42px); }
 .admin-password-form > h2 { margin:0 0 8px; font-size:clamp(24px,2.4vw,32px); letter-spacing:-.02em; }
 .admin-password-form > p { margin:0; color:#9eacc0; text-align:left; }
 .admin-password-form .access-forms { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin-top:24px; }
 .admin-password-form .access-forms form { align-content:start; min-height:0; padding:22px; border-radius:13px; background:linear-gradient(145deg,#171e29,#131923); }
+.admin-password-form .access-forms .create-user-form { margin:0; }
 .admin-password-form .access-forms h3 { font-size:16px; }
 .admin-password-form .access-forms button { min-height:44px; border-radius:9px; }
 .admin-password-form .admin-users-list { gap:0; margin-top:22px; padding:22px; border-radius:14px; background:#141a24; }
@@ -5960,15 +5939,24 @@ body {
 .admin-user-session-summary { color:#96a6bb; font-size:11px; }
 .admin-password-form .admin-user-actions { flex:0 1 auto; }
 .admin-password-form .admin-user-actions > * { min-height:38px; }
-.admin-session-history { display:grid; gap:14px; margin-top:22px; padding:22px; border:1px solid #303846; border-radius:14px; background:linear-gradient(145deg,#161d28,#121822); }
-.admin-session-history-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.admin-session-history { display:grid; gap:10px; margin-top:18px; padding:16px; border:1px solid #303846; border-radius:14px; background:linear-gradient(145deg,#161d28,#121822); }
+.admin-session-history > .admin-session-history-heading { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:14px; cursor:pointer; list-style:none; }
+.admin-session-history > .admin-session-history-heading::-webkit-details-marker { display:none; }
+.admin-session-history > .admin-session-history-heading::after { content:"⌄"; margin-left:4px; color:#ff7188; font-size:20px; font-weight:800; transition:transform .18s ease; }
+.admin-session-history[open] > .admin-session-history-heading::after { transform:rotate(180deg); }
+.admin-history-export-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:9px 12px; border:1px solid #303a49; border-radius:11px; background:linear-gradient(110deg,#111720,#171c28); }
+.admin-history-export-bar > span { color:#aeb9c9; font-size:12px; }
+.admin-history-export-bar > div { display:flex; flex-wrap:wrap; gap:8px; }
+.admin-history-export-bar button { min-height:34px; padding:6px 11px; border:1px solid #3c4657; border-radius:9px; background:#1b2330; color:#e9edf5; font-size:11px; font-weight:700; cursor:pointer; transition:background .18s ease,border-color .18s ease,transform .18s ease; }
+.admin-history-export-bar button:hover:not(:disabled) { transform:translateY(-1px); border-color:#f05e78; background:#2b202b; }
+.admin-history-export-bar button:disabled { opacity:.45; cursor:not-allowed; }
 .admin-session-history-heading h3 { margin:0; color:#e9edf5; font-size:18px; }
 .admin-session-history-heading p { margin:5px 0 0; color:#9eacc0; font-size:12px; }
 .admin-session-history-heading > span { flex:0 0 auto; color:#aeb9c9; font-size:11px; }
-.admin-session-history-table-wrap { overflow:auto; border:1px solid #2f3948; border-radius:10px; }
+.admin-session-history-table-wrap { max-height:min(48vh,420px); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; border:1px solid #2f3948; border-radius:10px; }
 .admin-session-history-table { width:100%; border-collapse:collapse; min-width:650px; }
-.admin-session-history-table th,.admin-session-history-table td { padding:11px 13px; border-bottom:1px solid #293241; color:#dce4ef; font-size:12px; text-align:left; white-space:nowrap; }
-.admin-session-history-table th { color:#9eacc0; background:#111720; font-size:10px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.admin-session-history-table th,.admin-session-history-table td { padding:8px 11px; border-bottom:1px solid #293241; color:#dce4ef; font-size:11px; text-align:left; white-space:nowrap; }
+.admin-session-history-table th { position:sticky; top:0; z-index:1; color:#9eacc0; background:#111720; font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
 .admin-session-history-table tbody tr:last-child td { border-bottom:0; }
 .admin-session-history-table tbody tr:hover { background:#ffffff06; }
 .admin-session-history-table td:first-child { white-space:normal; }
@@ -5976,14 +5964,21 @@ body {
 .admin-session-active,.admin-session-ended { display:inline-flex; padding:4px 8px; border-radius:999px; font-size:10px; font-weight:700; }
 .admin-session-active { color:#8ee0b2; background:#183829; }
 .admin-session-ended { color:#bbc6d5; background:#252d39; }
+.admin-login-lock-temporary,.admin-login-lock-permanent { display:inline-flex; padding:4px 8px; border-radius:999px; font-size:10px; font-weight:700; white-space:nowrap; }
+.admin-login-lock-temporary { color:#ffd48a; background:#493718; }
+.admin-login-lock-permanent { color:#ff9aa7; background:#48222b; }
 .admin-session-history-empty,.admin-session-history-error { margin:0; color:#9eacc0; font-size:12px; }
 .admin-session-history-error { color:#ff9aa7; }
 @media (max-width:760px) {
-  .admin-page > .admin-form.admin-password-form { padding:20px; }
+  .admin-page.admin-users-page { width:calc(100% - 32px); }
+  .admin-page.admin-users-page > .admin-form.admin-password-form { padding:20px; }
   .admin-password-form .access-forms { grid-template-columns:1fr; }
   .admin-password-form .admin-users-list,.admin-session-history { padding:15px; }
   .admin-password-form .admin-user-actions { width:100%; justify-content:flex-start; }
-  .admin-session-history-heading { align-items:flex-start; flex-direction:column; }
+  .admin-session-history > .admin-session-history-heading { grid-template-columns:minmax(0,1fr) auto auto; align-items:start; gap:8px; }
+  .admin-history-export-bar { align-items:stretch; flex-direction:column; }
+  .admin-history-export-bar > div { width:100%; }
+  .admin-history-export-bar button { flex:1 1 auto; }
 }
 
 /* Sira portal visual system */
@@ -6023,6 +6018,46 @@ body {
 .custom-portal-document-content-label { color:#c8d1df; }
 .custom-portal-document-link[type="button"] { color:#ff8492; }
 .custom-portal-document-link[type="button"]:hover { color:#fff; }
+
+/* Icon badges share a soft, tinted surface across Wallet, Pay, portals, admin and agent screens. */
+.app :is(
+  .module-symbol,
+  .category-icon,
+  .category-detail-icon,
+  .integrated-document-icon,
+  .admin-content-hub-icon,
+  .admin-menu-panel-icon,
+  .admin-menu-action-icon,
+  .admin-menu-tile-icon,
+  .editor-document-row-icon,
+  .editor-document-icon,
+  .pay-guide-icon,
+  .pay-casino-action-icon,
+  .pay-total-icon,
+  .casino-report-toggle-icon,
+  .portal-card-icon,
+  .navigation-link-icon,
+  .header-option-icon,
+  .process-button-icon,
+  .pay-option-casino-icon,
+  .custom-portal-home-icon,
+  .custom-portal-communication-icon,
+  .custom-portal-tab-icon,
+  .orbital-simulator-entry-icon,
+  .pay-image-drop-icon,
+  .sim-icon,
+  .sim-alias-success-icon,
+  .transaction-icon,
+  .document-link > span
+) {
+  color: var(--icon-accent) !important;
+  border: 1px solid var(--icon-border) !important;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 28% 20%, rgba(255, 255, 255, .09), transparent 62%),
+    linear-gradient(145deg, color-mix(in srgb, var(--icon-accent) 24%, transparent), var(--icon-surface)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 5px 14px rgba(0, 0, 0, .16) !important;
+}
 .custom-portal-communication { position:relative; padding-left:54px; }
 .custom-portal-communication-icon { position:absolute; top:20px; left:18px; width:22px; height:22px; color:#ff8492; }
 .custom-portal-publish button,.custom-portal-link-form button,.custom-portal-save,.custom-portal-view-heading > button,.custom-portal-add-doc button { border-color:#75414d; border-radius:9px; background:linear-gradient(135deg,#bd3448,#8f293d); box-shadow:0 6px 16px rgba(155,40,58,.18); transition:transform .16s ease,filter .16s ease; }
@@ -6090,3 +6125,334 @@ body {
 .custom-portal-admin-actions { display:flex; align-items:center; gap:8px; }
 .custom-portal-admin-actions > a { color:#ff8492; font-size:11px; font-weight:750; text-decoration:none; }
 .custom-portal-admin-actions > a:hover { color:#fff; text-decoration:underline; }
+
+/* Action labels use a clear, tactile CTA surface across every module and role. */
+.app :is(
+  .category-link,
+  .module-cta:not(button),
+  .admin-menu-tile-link,
+  .pay-guide-open,
+  .editor-document-open,
+  .document-preview-return,
+  .communication-action,
+  .pay-guide-edit-link,
+  .pay-guide-back-link,
+  .pay-guide-attachment
+) {
+  border: 1px solid rgba(255, 112, 137, .3);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(237, 27, 47, .18), rgba(255, 255, 255, .035));
+  color: #ff9aa7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 6px 16px rgba(0, 0, 0, .14);
+  text-decoration: none;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease,
+    color .18s ease, box-shadow .18s ease;
+}
+
+/* Keep editor and simulator actions sized like buttons inside their cards. */
+.app .admin-menu-tile .admin-menu-tile-link {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  justify-self: start;
+  align-self: start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  margin-top: 14px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.app .admin-menu-tile .admin-menu-tile-link b {
+  font-size: 15px;
+  line-height: 1;
+}
+.app .admin-menu-tile.admin-content-tile .admin-menu-tile-link {
+  border-color: rgba(111, 208, 182, .34);
+  background: linear-gradient(135deg, rgba(22, 138, 118, .2), rgba(255, 255, 255, .035));
+  color: #8fe0c9;
+}
+.app .admin-menu-tile.admin-content-tile .admin-menu-tile-link:hover {
+  border-color: rgba(111, 208, 182, .7);
+  background: linear-gradient(135deg, rgba(22, 138, 118, .32), rgba(255, 255, 255, .06));
+  color: #d3fff4;
+}
+.app :is(
+  .category-link,
+  .module-cta:not(button),
+  .admin-menu-tile-link,
+  .pay-guide-open,
+  .editor-document-open,
+  .document-preview-return,
+  .communication-action,
+  .pay-guide-edit-link,
+  .pay-guide-back-link,
+  .pay-guide-attachment
+):hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 112, 137, .65);
+  background: linear-gradient(135deg, rgba(237, 27, 47, .28), rgba(255, 255, 255, .06));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 9px 20px rgba(0, 0, 0, .2);
+}
+.app :is(
+  .category-link,
+  .module-cta:not(button),
+  .admin-menu-tile-link,
+  .pay-guide-open,
+  .editor-document-open,
+  .document-preview-return,
+  .communication-action,
+  .pay-guide-edit-link,
+  .pay-guide-back-link,
+  .pay-guide-attachment
+):focus-visible { outline: 2px solid #ff8290; outline-offset: 3px; }
+:root[data-theme="light"] .app :is(
+  .category-link,
+  .module-cta:not(button),
+  .admin-menu-tile-link,
+  .pay-guide-open,
+  .editor-document-open,
+  .document-preview-return,
+  .communication-action,
+  .pay-guide-edit-link,
+  .pay-guide-back-link,
+  .pay-guide-attachment
+) {
+  border-color: #efb6bf;
+  background: linear-gradient(135deg, #fff0f2, #fff8f8);
+  color: #a91e35;
+  box-shadow: inset 0 1px 0 #fff, 0 5px 13px rgba(93, 28, 40, .08);
+}
+:root[data-theme="light"] .app :is(
+  .category-link,
+  .module-cta:not(button),
+  .admin-menu-tile-link,
+  .pay-guide-open,
+  .editor-document-open,
+  .document-preview-return,
+  .communication-action,
+  .pay-guide-edit-link,
+  .pay-guide-back-link,
+  .pay-guide-attachment
+):hover { border-color: #dc6476; background: linear-gradient(135deg, #ffe3e8, #fff3f4); color: #81162a; }
+
+/* Keep module-card actions compact; the entire card is already clickable. */
+.app a.module-card > .module-cta:not(button) {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 158px;
+  min-height: 40px;
+  box-sizing: border-box;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 13px;
+}
+.app a.module-card > .module-cta:not(button) b { margin-left: 0; }
+
+/* The category action is a compact button, distinct from its clickable card. */
+.app .process-action {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: space-between;
+  width: fit-content;
+  min-width: 155px;
+  max-width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 9px 13px;
+  border: 1px solid rgba(255, 112, 137, .38);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(237, 27, 47, .22), rgba(73, 31, 49, .72));
+  color: #ff9aa7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 6px 16px rgba(0, 0, 0, .18);
+  font-weight: 750;
+  text-decoration: none;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease,
+    color .18s ease, box-shadow .18s ease;
+}
+.app .process-action b {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border: 1px solid rgba(255, 130, 144, .24);
+  border-radius: 7px;
+  background: rgba(237, 27, 47, .16);
+  color: inherit;
+  transition: transform .18s ease, background .18s ease;
+}
+.app .process-action:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 112, 137, .72);
+  background: linear-gradient(135deg, rgba(237, 27, 47, .34), rgba(84, 35, 55, .9));
+  color: #fff;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, .24), 0 0 0 3px rgba(237, 27, 47, .08);
+}
+.app .process-action:hover b { transform: translateX(2px); background: rgba(237, 27, 47, .28); }
+.app .process-action:focus-visible { outline: 2px solid #ff8290; outline-offset: 3px; }
+:root[data-theme="light"] .app .process-action {
+  border-color: #e9aab5;
+  background: linear-gradient(135deg, #fff0f2, #f8e7eb);
+  color: #a91e35;
+  box-shadow: inset 0 1px 0 #fff, 0 5px 13px rgba(93, 28, 40, .08);
+}
+:root[data-theme="light"] .app .process-action:hover { border-color: #dc6476; background: linear-gradient(135deg, #ffe3e8, #f6dce3); color: #81162a; }
+:root[data-theme="light"] .app .process-action b { border-color: #edc3cb; background: #fff7f8; }
+
+/* Pay case entry: make the agent-record shortcut read as the main secondary action. */
+.app .pay-case-entry-page .pay-heading { gap: 28px; margin-bottom: 28px; }
+.app .pay-case-entry-page .pay-heading > div:first-child { max-width: 700px; }
+.app .pay-case-entry-page .pay-record-action {
+  min-height: 50px;
+  flex: 0 0 auto;
+  gap: 11px;
+  padding: 10px 16px;
+  border-color: rgba(255, 112, 137, .42);
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(237, 27, 47, .22), rgba(38, 27, 39, .96));
+  color: #fff1f3;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 20px rgba(0, 0, 0, .18);
+}
+.app .pay-case-entry-page .pay-record-action:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 126, 148, .78);
+  background: linear-gradient(135deg, rgba(237, 27, 47, .34), rgba(54, 31, 45, .98));
+  color: #fff;
+  box-shadow: 0 11px 24px rgba(0, 0, 0, .24), 0 0 0 3px rgba(237, 27, 47, .08);
+}
+.app .pay-case-entry-page .pay-record-action svg:first-child { color: #ff899b; }
+:root[data-theme="light"] .app .pay-case-entry-page .pay-record-action {
+  border-color: #edb2bc;
+  background: linear-gradient(135deg, #fff0f2, #f8e8eb);
+  color: #8f2436;
+  box-shadow: 0 7px 18px rgba(93, 28, 40, .09);
+}
+
+/* Give the records toolbar a regular grid and clearer separation between actions. */
+.app .pay-records-heading {
+  display: grid;
+  grid-template-columns: minmax(290px, .9fr) minmax(0, 1.7fr);
+  align-items: end;
+  gap: 28px;
+  padding-bottom: 28px;
+}
+.app .pay-records-actions {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 10px;
+}
+.app .pay-records-actions .pay-record-action {
+  min-width: 0;
+  min-height: 46px;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-color: #394557;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #19202c, #121822);
+  color: #e9edf5;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 5px 13px rgba(0, 0, 0, .12);
+}
+.app .pay-records-actions .pay-record-action:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 112, 137, .65);
+  background: linear-gradient(145deg, #2a1b27, #171d28);
+  color: #ff9aa7;
+  box-shadow: 0 9px 18px rgba(0, 0, 0, .2);
+}
+.app .pay-records-actions:has(> .pay-record-action:only-child) {
+  grid-template-columns: 1fr;
+  justify-items: end;
+}
+.app .pay-records-actions > .pay-record-action:only-child { justify-self: end; }
+:root[data-theme="light"] .app .pay-records-actions .pay-record-action {
+  border-color: #d7dfe9;
+  background: linear-gradient(145deg, #fff, #f7f8fb);
+  color: #26354a;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .06);
+}
+:root[data-theme="light"] .app .pay-records-actions .pay-record-action:hover {
+  border-color: #e58b99;
+  background: linear-gradient(145deg, #fff1f3, #fff);
+  color: #a91e35;
+}
+
+/* Options page: align the navigation, title and shortcut links with consistent spacing. */
+.app .pay-options-page > .pay-nav { align-items: center; gap: 18px; margin-bottom: 34px; }
+.app .pay-options-page > .pay-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(360px, .9fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 52px);
+  margin-bottom: 34px;
+}
+.app .pay-options-page .pay-heading > div:first-child { max-width: 620px; }
+.app .pay-options-page .pay-admin-pay-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-content: stretch;
+  gap: 11px;
+}
+.app .pay-options-page .pay-admin-pay-links .pay-case-admin-link {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-color: #394557;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #19202c, #121822);
+  color: #edf1f7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 5px 13px rgba(0, 0, 0, .12);
+}
+.app .pay-options-page .pay-admin-pay-links .pay-case-admin-link:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 112, 137, .65);
+  background: linear-gradient(145deg, #2a1b27, #171d28);
+  color: #ff9aa7;
+  box-shadow: 0 9px 18px rgba(0, 0, 0, .2);
+}
+.app .pay-options-page .pay-admin-cases-summary { gap: 24px; padding: 24px; }
+.app .pay-options-page .pay-admin-cases-summary > .pay-case-admin-link { justify-self: end; white-space: nowrap; }
+:root[data-theme="light"] .app .pay-options-page .pay-admin-pay-links .pay-case-admin-link {
+  border-color: #d7dfe9;
+  background: linear-gradient(145deg, #fff, #f7f8fb);
+  color: #26354a;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .06);
+}
+:root[data-theme="light"] .app .pay-options-page .pay-admin-pay-links .pay-case-admin-link:hover {
+  border-color: #e58b99;
+  background: linear-gradient(145deg, #fff1f3, #fff);
+  color: #a91e35;
+}
+@media (max-width: 900px) {
+  .app .pay-records-heading { grid-template-columns: 1fr; gap: 20px; }
+  .app .pay-records-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app .pay-options-page > .pay-heading { grid-template-columns: 1fr; gap: 22px; }
+  .app .pay-options-page .pay-admin-pay-links { justify-content: start; }
+  .app .pay-options-page .pay-admin-cases-summary { grid-template-columns: 1fr; }
+  .app .pay-options-page .pay-admin-cases-summary > .pay-case-admin-link { justify-self: start; }
+}
+@media (max-width: 560px) {
+  .app .pay-records-actions,
+  .app .pay-options-page .pay-admin-pay-links { grid-template-columns: 1fr; }
+  .app .pay-case-entry-page .pay-heading > .pay-record-action { width: 100%; justify-content: center; }
+  .app .pay-options-page .pay-admin-cases-summary { padding: 18px; }
+  .app .pay-options-page .pay-admin-cases-metrics { grid-template-columns: 1fr; }
+}

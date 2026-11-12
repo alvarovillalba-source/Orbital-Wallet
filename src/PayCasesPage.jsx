@@ -115,7 +115,7 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
 
   return <div className="app pay-app" style={getBrandStyles(content)}>
     <Header content={{ ...content, headerSubtitle: "Registro de casos · Orbital Pay" }} />
-    <main className="pay-dashboard pay-cases-page">
+    <main className="pay-dashboard pay-cases-page pay-case-entry-page">
       <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin/pay" : "/orbital-pay"}><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>{isAdmin ? "Volver a administración de Pay" : "Volver a Orbital Pay"}</span></a><span>ORBITAL PAY / REGISTRO DE CASOS</span></nav>
       <div className="pay-heading"><div><span className="pay-kicker">OPERACIONES</span><h1>Registro de casos</h1><p>Registrá depósitos y retiros usando las opciones habilitadas por administración.</p></div><a className="pay-case-admin-link pay-record-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m16 16 4.5 4.5" /></svg>Consultar registros de agentes<svg className="pay-record-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a></div>
       <section className="pay-panel pay-case-form-panel"><div className="pay-panel-title"><span>＋</span><div><small>NUEVO REGISTRO</small><h2>Registrar caso</h2></div></div>
