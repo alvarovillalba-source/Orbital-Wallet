@@ -7,6 +7,7 @@ COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 COPY --chown=node:node . .
+RUN install -d -o node -g node /app/data /app/public/document-assets
 RUN npm run build
 
 USER node

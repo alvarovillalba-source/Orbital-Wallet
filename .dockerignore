@@ -1,11 +1,24 @@
-.git
-.github
-.vscode
-node_modules
-dist
-*.log
-*.local
-.env
-.env.*
-!.env.example
-Orbital-Wallet-TODO.zip.part-*
+**
+
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src/
+!src/**
+!server/
+!server/**
+!public/
+!public/**
+!scripts/
+!scripts/migrate-mongo.mjs
+
+# Uploaded documents belong in S3 or the mounted volume.
+public/document-assets
+
+# Local credentials and temporary files inside included source directories.
+**/.env
+**/.env.*
+**/*.local
+**/*.log

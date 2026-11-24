@@ -25,3 +25,13 @@ dist-ssr
 
 # Local backup bundle
 Orbital-Wallet-completo.bundle
+
+# Operational data, credentials and local exports
+/data/
+/public/document-assets/
+/Orbital-Wallet-TODO.zip*
+/orbital-mongo.archive*
+/orbital-volumes.tar*
+.env
+.env.*
+!.env.example
