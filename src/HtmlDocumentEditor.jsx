@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { editorFrameScript } from "./html-document-editor-script.js";
 
 function editableHtml(source) {
   let cleaned = String(source || "")
@@ -8,50 +9,8 @@ function editableHtml(source) {
     .replace(/\scontenteditable(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, "")
     .replace(/Podés editar los textos directamente desde el navegador\./gi, "Podés editar el contenido desde este panel.");
   if (!/<html\b/i.test(cleaned)) cleaned = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font-family:Arial,sans-serif;line-height:1.6;padding:24px;max-width:1200px;margin:auto}img{max-width:100%;height:auto}</style></head><body>${cleaned}</body></html>`;
-  const editorScript = `<script id="orbital-admin-editor">
-(function(){
-  var activeImage=null, lastEditable=null, savedRange=null, timer, imageDrag=null;
-  var editorStyle=document.createElement('style');editorStyle.id='orbital-admin-editor-style';editorStyle.textContent='[contenteditable="true"]:hover{outline:1px dashed #ed1b2f;outline-offset:2px;cursor:text}img:hover{outline:2px solid #ed1b2f;outline-offset:2px;cursor:grab}.orbital-image-moving{cursor:grabbing!important}.wrap{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}.content{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}';document.head.appendChild(editorStyle);
-  document.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,figcaption,td,th,.note,aside,.intro .eyebrow,label,summary,blockquote,dt,dd,caption,pre').forEach(function(node){node.setAttribute('contenteditable','true');});
-  function rememberSelection(){var selection=window.getSelection();if(selection&&selection.rangeCount&&lastEditable&&lastEditable.contains(selection.anchorNode))savedRange=selection.getRangeAt(0).cloneRange();}
-  function report(){parent.postMessage({type:'orbital-html-changed',html:'<!doctype html>\\n'+document.documentElement.outerHTML},'*');}
-  function getImageOffset(image){var parts=(image.style.translate||'').trim().split(/\\s+/);return{x:parseFloat(parts[0])||0,y:parseFloat(parts[1]||parts[0])||0};}
-  function reportImage(){if(!activeImage)return;var style=getComputedStyle(activeImage),parentWidth=activeImage.parentElement&&activeImage.parentElement.getBoundingClientRect().width||activeImage.getBoundingClientRect().width,offset=getImageOffset(activeImage);parent.postMessage({type:'orbital-image-selected',src:activeImage.getAttribute('src')||'',alt:activeImage.getAttribute('alt')||'',width:Math.max(5,Math.min(100,Math.round(activeImage.getBoundingClientRect().width/parentWidth*100))),layout:style.float==='left'?'left':style.float==='right'?'right':style.display==='inline'?'inline':'center',xOffset:offset.x,yOffset:offset.y},'*');}
-  document.addEventListener('pointerdown',function(event){if(event.button!==0||event.pointerType==='touch')return;var image=event.target.closest('img');if(!image)return;activeImage=image;var offset=getImageOffset(image);imageDrag={image:image,pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,x:offset.x,y:offset.y,moved:false};try{image.setPointerCapture(event.pointerId);}catch(error){}},true);
-  document.addEventListener('pointermove',function(event){if(!imageDrag||event.pointerId!==imageDrag.pointerId)return;var dx=event.clientX-imageDrag.startX,dy=event.clientY-imageDrag.startY;if(!imageDrag.moved&&Math.hypot(dx,dy)<4)return;imageDrag.moved=true;event.preventDefault();imageDrag.image.classList.add('orbital-image-moving');imageDrag.image.style.translate=(imageDrag.x+dx)+'px '+(imageDrag.y+dy)+'px';},{capture:true,passive:false});
-  document.addEventListener('pointerup',function(event){if(!imageDrag||event.pointerId!==imageDrag.pointerId)return;var moved=imageDrag.moved;imageDrag.image.classList.remove('orbital-image-moving');imageDrag=null;if(moved){reportImage();report();}},true);
-  document.addEventListener('focusin',function(event){if(event.target.isContentEditable){lastEditable=event.target;activeImage=null;parent.postMessage({type:'orbital-image-selected',src:'',alt:''},'*');}},true);
-  document.addEventListener('mouseup',rememberSelection,true);document.addEventListener('keyup',rememberSelection,true);document.addEventListener('selectionchange',rememberSelection);
-  document.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(report,500);},true);
-  document.addEventListener('click',function(event){
-    var image=event.target.closest('img');
-    if(image){event.preventDefault();event.stopPropagation();activeImage=image;reportImage();return;}
-    if(event.target.isContentEditable){activeImage=null;lastEditable=event.target;parent.postMessage({type:'orbital-image-selected',src:'',alt:''},'*');}
-    var link=event.target.closest('a');
-    if(link&&/^#[^\s]+$/.test(link.getAttribute('href')||'')){
-      document.querySelectorAll('.sidebar nav a,aside nav a').forEach(function(item){item.classList.toggle('active',item===link);if(item===link)item.setAttribute('aria-current','location');else item.removeAttribute('aria-current');});
-    }else if(link)event.preventDefault();
-  },true);
-  window.addEventListener('message',function(event){
-    var data=event.data||{};
-    if(data.type==='orbital-editor-theme'){var light=data.theme==='light';document.documentElement.dataset.orbitalTheme=light?'light':'dark';var theme=document.getElementById('orbital-admin-theme-style');if(!theme){theme=document.createElement('style');theme.id='orbital-admin-theme-style';document.head.appendChild(theme);}theme.textContent=light?':root[data-orbital-theme="light"]{color-scheme:light;--bg:#f0ede7;--panel:#fbfaf7;--panel2:#ece8e1;--line:#d8d1c7;--text:#25364a;--muted:#667589}body{background:#f0ede7!important;color:#25364a!important}.sidebar,aside{background:linear-gradient(180deg,#f7f4ef,#eae5dd)!important;border-color:#d8d1c7!important}.topbar,header.topbar{background:#fbfaf7f2!important;border-color:#d8d1c7!important;color:#52647a!important}.intro,.topic,article,.card,.side-note,.shot,.content-card,section.topic{background:#fff!important;border-color:#d8d1c7!important;color:#25364a!important}.intro h1,.topic h1,.topic h2,.topic h3,.topic h4{color:#25364a!important}.intro p,.topic p,.topic li,.content-card,footer{color:#42546b!important}.note{background:#f7e9e8!important;color:#4a3540!important}.toolbar button,.topbar button{background:#fff!important;color:#344860!important;border-color:#d2c8bd!important}.toolbar button.primary,.topbar button.primary{background:#c73350!important;color:#fff!important}':'';return;}
-    if(data.type==='orbital-format-text'&&lastEditable){lastEditable.focus();var selection=window.getSelection();selection.removeAllRanges();if(savedRange)selection.addRange(savedRange);if(data.command==='lineHeight'){var lineBlock=selection.anchorNode&&selection.anchorNode.parentElement&&selection.anchorNode.parentElement.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,div');if(lineBlock)lineBlock.style.lineHeight=data.value;}else{document.execCommand('styleWithCSS',false,true);if(data.command==='formatBlock')document.execCommand('formatBlock',false,data.value);else if(data.command==='createLink'){if(data.value)document.execCommand('createLink',false,data.value);}else document.execCommand(data.command,false,data.value||null);}rememberSelection();report();}
-    if(data.type==='orbital-image-style'&&activeImage){if(data.width)activeImage.style.width=data.width+'%';var offset=getImageOffset(activeImage);if(typeof data.xOffset==='number')offset.x=data.xOffset;if(typeof data.yOffset==='number')offset.y=data.yOffset;if(typeof data.xOffset==='number'||typeof data.yOffset==='number')activeImage.style.translate=offset.x+'px '+offset.y+'px';if(data.layout){activeImage.style.float='';activeImage.style.verticalAlign='';if(data.layout==='left'){activeImage.style.display='block';activeImage.style.float='left';activeImage.style.margin='12px 18px 12px 0';}else if(data.layout==='right'){activeImage.style.display='block';activeImage.style.float='right';activeImage.style.margin='12px 0 12px 18px';}else if(data.layout==='inline'){activeImage.style.display='inline-block';activeImage.style.float='none';activeImage.style.verticalAlign='middle';activeImage.style.margin='0 6px';}else{activeImage.style.display='block';activeImage.style.float='none';activeImage.style.margin='12px auto';}}reportImage();report();}
-    if(data.type==='orbital-image-move'&&activeImage){var item=activeImage.closest('figure')||activeImage;var sibling=data.direction<0?item.previousElementSibling:item.nextElementSibling;if(sibling){if(data.direction<0)item.parentNode.insertBefore(item,sibling);else item.parentNode.insertBefore(item,sibling.nextElementSibling);report();}}
-    if(data.type==='orbital-replace-image'&&activeImage){activeImage.src=data.src;activeImage.alt=data.alt||activeImage.alt||'Imagen del documento';reportImage();report();}
-    if(data.type==='orbital-insert-image'){
-      var figure=document.createElement('figure');figure.className='shot';
-      var image=document.createElement('img');image.src=data.src;image.alt=data.alt||'Imagen del documento';figure.appendChild(image);
-      var target=lastEditable;
-      if(target&&target.parentNode)target.parentNode.insertBefore(figure,target.nextSibling);
-      else (document.querySelector('.wrap')||document.querySelector('main')||document.body).appendChild(figure);
-      activeImage=image;reportImage();report();
-    }
-    if(data.type==='orbital-delete-image'&&activeImage){var parentNode=activeImage.closest('figure')||activeImage;parentNode.remove();activeImage=null;parent.postMessage({type:'orbital-image-selected',src:'',alt:''},'*');report();}
-  });
-})();
-</script>`;
-  if (/<\/body\s*>/i.test(cleaned)) return cleaned.replace(/<\/body\s*>/i, `${editorScript}</body>`);
+  const editorScript = `<script id="orbital-admin-editor">${editorFrameScript}</script>`;
+  if (/<\/body\s*>/i.test(cleaned)) return cleaned.replace(/<\/body\s*>/i, () => `${editorScript}</body>`);
   return `${cleaned}${editorScript}`;
 }
 

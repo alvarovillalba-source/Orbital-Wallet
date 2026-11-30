@@ -1,0 +1,20 @@
+[Unit]
+Description=Respaldo lógico de Orbital Wallet a Amazon S3
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/orbital-mongo-backup/backup.sh
+StateDirectory=orbital-mongo-backup
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=5min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

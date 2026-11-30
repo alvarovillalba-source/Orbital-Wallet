@@ -1,6 +1,5 @@
 FROM node:22-bookworm-slim
 
-ENV NODE_ENV=production
 WORKDIR /app
 
 COPY --chown=node:node package.json package-lock.json ./
@@ -10,6 +9,8 @@ COPY --chown=node:node . .
 RUN install -d -o node -g node /app/data /app/public/document-assets
 RUN npm run build
 
+ENV NODE_ENV=production
+RUN chown -R node:node /app
 USER node
 EXPOSE 4173
 

@@ -9,5 +9,7 @@
 		Referrer-Policy same-origin
 		Strict-Transport-Security "max-age=31536000"
 	}
-	reverse_proxy app:4173
+	reverse_proxy app:4173 {
+		header_up X-Orbital-Client-IP {http.request.remote.host}
+	}
 }

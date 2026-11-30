@@ -3,20 +3,55 @@ import logo from "./assets/OrbitalWallet.webp";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { documentoAHtml } from "./documentContent";
-import CommunicationEditor from "./CommunicationEditor";
-import PayGuidePage from "./PayGuidePage";
-import PayOptionsPage from "./PayOptionsPage";
-import PayCaseRecordsPage from "./PayCaseRecordsPage";
-import PayCaseChangeHistoryPage from "./PayCaseChangeHistoryPage";
-import PayCasesPage from "./PayCasesPage";
-import OrbitalWalletSimulatorPage from "./OrbitalWalletSimulatorPage";
 import { useSharedPolling } from "./useSharedPolling";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
 
-const AdminDocumentEditorPage = lazy(() => import("./DocumentRichEditor.jsx"));
-const AdminHtmlDocumentEditorPage = lazy(() => import("./HtmlDocumentEditor.jsx"));
-const AdminStudioPage = lazy(() => import("./AdminStudioPage.jsx"));
+const loadCommunicationEditor = () => import("./CommunicationEditor.jsx");
+const loadPayGuidePage = () => import("./PayGuidePage.jsx");
+const loadPayOptionsPage = () => import("./PayOptionsPage.jsx");
+const loadPayCaseRecordsPage = () => import("./PayCaseRecordsPage.jsx");
+const loadPayCaseChangeHistoryPage = () => import("./PayCaseChangeHistoryPage.jsx");
+const loadPayCasesPage = () => import("./PayCasesPage.jsx");
+const loadPayReportsPage = () => import("./PayReportsPage.jsx");
+const loadOrbitalWalletSimulatorPage = () => import("./OrbitalWalletSimulatorPage.jsx");
+const loadAdminDocumentEditorPage = () => import("./DocumentRichEditor.jsx");
+const loadAdminHtmlDocumentEditorPage = () => import("./HtmlDocumentEditor.jsx");
+const loadAdminStudioPage = () => import("./AdminStudioPage.jsx");
+
+const CommunicationEditor = lazy(loadCommunicationEditor);
+const PayGuidePage = lazy(loadPayGuidePage);
+const PayOptionsPage = lazy(loadPayOptionsPage);
+const PayCaseRecordsPage = lazy(loadPayCaseRecordsPage);
+const PayCaseChangeHistoryPage = lazy(loadPayCaseChangeHistoryPage);
+const PayCasesPage = lazy(loadPayCasesPage);
+const PayReportsPage = lazy(loadPayReportsPage);
+const OrbitalWalletSimulatorPage = lazy(loadOrbitalWalletSimulatorPage);
+const AdminDocumentEditorPage = lazy(loadAdminDocumentEditorPage);
+const AdminHtmlDocumentEditorPage = lazy(loadAdminHtmlDocumentEditorPage);
+const AdminStudioPage = lazy(loadAdminStudioPage);
+
+const lazyRouteLoaders = [
+  { matches: (path) => path === "/admin/nuevo" || path === "/admin/pay/comunicados/nuevo", load: loadCommunicationEditor },
+  { matches: (path) => path.startsWith("/orbital-pay/guia/") || path.startsWith("/admin/pay/guia/"), load: loadPayGuidePage },
+  { matches: (path) => path === "/admin/pay/opciones", load: loadPayOptionsPage },
+  { matches: (path) => ["/orbital-pay/registros", "/admin/pay/registros", "/admin/pay/registros-eliminados"].includes(path), load: loadPayCaseRecordsPage },
+  { matches: (path) => path === "/admin/pay/solicitudes-revisadas", load: loadPayCaseChangeHistoryPage },
+  { matches: (path) => ["/orbital-pay/casos", "/admin/pay/casos"].includes(path), load: loadPayCasesPage },
+  { matches: (path) => path === "/admin/pay/reportes", load: loadPayReportsPage },
+  { matches: (path) => path === "/simulador-orbital-wallet-app" || path === "/admin/simulador-orbital-wallet-app", load: loadOrbitalWalletSimulatorPage },
+  { matches: (path) => path === "/admin/studio", load: loadAdminStudioPage },
+  { matches: (path) => path.startsWith("/admin/documento/"), load: loadAdminDocumentEditorPage },
+];
+
+const prefetchedRouteModules = new Set();
+
+function prefetchRouteModule(path) {
+  const route = lazyRouteLoaders.find((item) => item.matches(path));
+  if (!route || prefetchedRouteModules.has(route.load)) return;
+  prefetchedRouteModules.add(route.load);
+  route.load().catch(() => prefetchedRouteModules.delete(route.load));
+}
 
 const CONSULTAS_KEY = "orbital-wallet-consultas";
 const COMUNICADOS_KEY = "orbital-wallet-comunicados";
@@ -1243,7 +1278,7 @@ function OrbitalPayPage({ content, comunicados = [] }) {
   };
   useEffect(() => { refreshCases().catch((cause) => { setError(cause.message); setCasesLoading(false); }); }, []);
   useSharedPolling(() => refreshCases().catch((cause) => setError(cause.message)), true, 12000);
-  return <div className="app pay-app"><Header content={{ ...content, headerSubtitle: "Gestión de casinos · Orbital Pay" }} />
+  return <div className="app pay-app" style={getPayBrandStyles(content)}><Header content={{ ...content, headerSubtitle: "Gestión de casinos · Orbital Pay" }} />
     <main className="pay-dashboard">
       <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin" : "/modulos"}><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ORBITAL PAY / CASINOS</span></nav>
       <PortalDirectory project="pay" />
@@ -1251,7 +1286,17 @@ function OrbitalPayPage({ content, comunicados = [] }) {
         <div className="section-heading"><h2>{content.communicationsTitle}</h2><p>{content.communicationsDescription}</p></div>
         <div className="communications-list">{comunicados[0] ? <CommunicationCard comunicado={comunicados[0]} /> : <div className="empty-section"><span>📢</span><p>No hay comunicados disponibles para Orbital Pay.</p></div>}{comunicados.length > 1 && <a className="category-link communication-action" href="/orbital-pay/comunicados/anteriores">Ver comunicados anteriores →</a>}</div>
       </section>
-      <div className="pay-heading pay-casino-heading"><div className="pay-casino-heading-copy"><span className="pay-kicker">CENTRO DE OPERACIONES</span><h1>Gestión de casinos</h1><p>Consultá los establecimientos y los casos guardados para cada uno.</p></div><div className="pay-casino-actions">{isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
+      <div className="pay-heading pay-casino-heading"><div className="pay-casino-heading-copy"><span className="pay-kicker">CENTRO DE OPERACIONES</span><h1>Gestión de casinos</h1><p>Consultá los establecimientos y los casos guardados para cada uno.</p></div><div className={isAdmin ? "pay-casino-actions pay-casino-actions-admin" : "pay-casino-actions"}>
+        {isAdmin && (
+          <a className="pay-casino-action" href="/admin/pay/reportes">
+            <span className="pay-casino-action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" /></svg>
+            </span>
+            <span><strong>Reportes</strong><small>Crear y consultar</small></span>
+            <svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+          </a>
+        )}
+        {isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
       {error && <p className="pay-notice" role="alert">{error}</p>}
       <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{portalIconOptions.some(([value]) => value === casino.icon) ? <PortalIcon name={casino.icon} /> : casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoCasesPanel casino={casino} cases={savedCases} loading={casesLoading} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
       <PayGuidesSection isAdmin={isAdmin} />
@@ -2194,6 +2239,18 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   );
 }
 
+const isBrandColor = (value) => /^#[0-9a-f]{6}$/i.test(value);
+
+function BrandColorField({ value, onChange }) {
+  return <div className="brand-color-fields">
+    <label>Color de fondo<input type="color" value={isBrandColor(value) ? value : "#05050a"}
+      onInput={(event) => onChange(event.currentTarget.value)}
+      onChange={(event) => onChange(event.currentTarget.value)} /></label>
+    <label>Color hexadecimal<input type="text" value={value} required pattern="#[0-9a-fA-F]{6}"
+      title="Ingresá # seguido de seis dígitos hexadecimales." onChange={(event) => onChange(event.target.value)} maxLength={7} /></label>
+  </div>;
+}
+
 function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
   const isPay = project === "pay";
   const isMain = project === "main";
@@ -2275,7 +2332,7 @@ function AdminPayIdentityPage({ content, onSaveContent, project = "pay" }) {
           <fieldset className="identity-icon-pack"><legend>Pack de íconos del módulo</legend><IconPackPicker value={draft[fields.icon] || (isPay ? "card" : isMain ? "sparkles" : "wallet")} onChange={(icon) => setDraft((current) => ({ ...current, [fields.icon]: icon }))} /></fieldset>
           <label>URL del logo<input type="url" placeholder="Dejar logo predeterminado" value={currentLogo.startsWith("data:") ? "" : currentLogo} onChange={(event) => setDraft((current) => ({ ...current, [fields.logo]: event.target.value }))} /></label>
           <label>Subir logo desde la PC<input type="file" accept="image/png,image/jpeg" onChange={uploadLogo} /><small className="editor-field-help">Formatos permitidos: PNG o JPG. Máximo 2 MB.{currentLogo.startsWith("data:") ? " Logo cargado desde archivo." : ""}</small>{logoError && <small role="alert">{logoError}</small>}</label>
-          {!isMain && <><label>Color de fondo<input type="color" value={draft[fields.color] || "#05050a"} onChange={(event) => setDraft((current) => ({ ...current, [fields.color]: event.target.value }))} /></label>
+          {!isMain && <><BrandColorField value={draft[fields.color]} onChange={(value) => setDraft((current) => ({ ...current, [fields.color]: value }))} />
           <label>URL de imagen de fondo<input type="url" placeholder="Opcional" value={draft[fields.image] || ""} onChange={(event) => setDraft((current) => ({ ...current, [fields.image]: event.target.value }))} /></label></>}
           <button className="editor-reset-button" type="button" onClick={() => { setDraft({ [fields.logo]: "", [fields.icon]: isPay ? "card" : isMain ? "sparkles" : "wallet", ...(fields.color ? { [fields.color]: "#05050a", [fields.image]: "" } : {}) }); setLogoError(""); }}>Restaurar {isMain ? "identidad predeterminada" : "identidad predeterminada"}</button>
         </div></details>
@@ -2371,13 +2428,14 @@ function AdminAccessRedirect({ target = "/" }) {
   return null;
 }
 
-function App() {
+function AppContent() {
   useEffect(() => installAdminMutationConfirmation(), []);
+  const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
   const [consultas, setConsultas] = useState(() => leerConsultas());
   const [comunicados, setComunicados] = useState(() => leerComunicados());
   const [content, setContent] = useState(() => combinarConfiguracion(configuracionInicial));
   const [configLoaded, setConfigLoaded] = useState(false);
-  const ruta = window.location.pathname.replace(/^\//, "");
+  const ruta = currentPath.replace(/^\//, "");
   const categoriaActiva = documentosPorCategoria[ruta];
   const adminSection = ruta.startsWith("admin/") ? ruta.replace("admin/", "") : "";
   const adminContentRevision = `${content.payLogoUrl || ""}:${content.payBackgroundColor || ""}:${content.payBackgroundImage || ""}:${content.mainLogoUrl || ""}:` + content.categories.map((category) => (
@@ -2385,6 +2443,78 @@ function App() {
   )).join("|") + `:${content.faqContent?.length || 0}`;
   const usuarioSesion = leerSesionAdmin();
   const cambioPasswordPendiente = localStorage.getItem(ADMIN_MUST_CHANGE_PASSWORD_KEY) === "true";
+
+  useEffect(() => {
+    const prefetchFromLink = (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest("a[href]");
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+
+      const destination = new URL(link.href, window.location.href);
+      if (destination.origin === window.location.origin) prefetchRouteModule(destination.pathname);
+    };
+
+    const navigateFromLink = (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest("a[href]");
+      if (!link || link.hasAttribute("download") || link.hasAttribute("data-no-spa") || (link.target && link.target !== "_self")) return;
+
+      const destination = new URL(link.href, window.location.href);
+      if (destination.origin !== window.location.origin || destination.pathname.startsWith("/api/")) return;
+      if (destination.pathname.startsWith("/assets/") || /\.(?:avif|bmp|css|csv|docx?|gif|ico|jpe?g|js|json|m4a|mp3|mp4|pdf|png|svg|txt|webp|woff2?|xlsx?|zip)$/i.test(destination.pathname)) return;
+      if (destination.hash || destination.search !== window.location.search) return;
+
+      event.preventDefault();
+      if (destination.pathname === window.location.pathname) {
+        window.scrollTo(0, 0);
+        window.dispatchEvent(new Event("orbital-route-change"));
+        return;
+      }
+
+      window.history.replaceState({ ...window.history.state, orbitalScrollY: window.scrollY }, "", window.location.href);
+      window.history.pushState({}, "", destination.href);
+      setCurrentPath(destination.pathname);
+      window.dispatchEvent(new Event("orbital-route-change"));
+      window.scrollTo(0, 0);
+    };
+
+    const restoreFromHistory = () => {
+      setCurrentPath(window.location.pathname);
+      const scrollY = window.history.state?.orbitalScrollY || 0;
+      window.requestAnimationFrame(() => window.scrollTo(0, scrollY));
+    };
+
+    const previousScrollRestoration = window.history.scrollRestoration;
+    if (previousScrollRestoration !== undefined) window.history.scrollRestoration = "manual";
+    document.addEventListener("pointerover", prefetchFromLink, { passive: true });
+    document.addEventListener("focusin", prefetchFromLink);
+    document.addEventListener("click", navigateFromLink);
+    window.addEventListener("popstate", restoreFromHistory);
+
+    return () => {
+      document.removeEventListener("pointerover", prefetchFromLink);
+      document.removeEventListener("focusin", prefetchFromLink);
+      document.removeEventListener("click", navigateFromLink);
+      window.removeEventListener("popstate", restoreFromHistory);
+      if (previousScrollRestoration !== undefined) window.history.scrollRestoration = previousScrollRestoration;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const heading = document.querySelector("main h1, main h2");
+    if (!heading) return;
+    const previousTabIndex = heading.getAttribute("tabindex");
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+    return () => {
+      if (previousTabIndex === null) heading.removeAttribute("tabindex");
+      else heading.setAttribute("tabindex", previousTabIndex);
+    };
+  }, [currentPath]);
+
   const refreshComunicados = async () => {
     const response = await fetch("/api/comunicados", { cache: "no-cache" });
     if (!response.ok) throw new Error("No se pudieron actualizar los comunicados.");
@@ -2493,6 +2623,14 @@ function App() {
     return <AdminAccessRedirect target="/cambiar-password" />;
   }
 
+  // The initial configuration contains fallback categories and empty documents.
+  // Do not route against those defaults: deep links can briefly look missing,
+  // and empty categories can expose their empty-state message before the API
+  // has supplied the real content.
+  if (!configLoaded) {
+    return <div className="app" style={getBrandStyles(content)} />;
+  }
+
   if (ruta.startsWith("admin/documento/")) {
     if (!usuarioSesion) {
       return <AdminAccessRedirect target="/admin" />;
@@ -2500,10 +2638,6 @@ function App() {
     if (leerRolSesionAdmin() !== ADMIN_ROLE) {
       return <AdminAccessRedirect />;
     }
-    if (!configLoaded) {
-      return <div className="app" style={getBrandStyles(content)} />;
-    }
-
     const [, , categoryTarget, documentSlug] = ruta.split("/");
     const category = content.categories.find((item) => item.target === categoryTarget);
     const document = category?.documents.find((item) => slugifyDocumentTitle(item.title) === documentSlug);
@@ -2539,18 +2673,18 @@ function App() {
   if (ruta === "admin/studio") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <Suspense fallback={<div className="app" style={getBrandStyles(content)} />}><AdminStudioPage content={content} getBrandStyles={getBrandStyles} Header={Header} onSaveContent={guardarYActualizarContenido} /></Suspense>;
+    return <Suspense fallback={<div className="app" style={getBrandStyles(content)} />}><AdminStudioPage content={content} getBrandStyles={getBrandStyles} Header={Header} onPublishedContent={setContent} /></Suspense>;
   }
 
   if (ruta === "admin/usuarios") {
     if (leerSesionAdmin() && leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <AdminPage key={adminContentRevision} adminSection="password" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
+    return <AdminPage key={`${adminContentRevision}:password`} adminSection="password" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
   if (ruta === "admin/password") return <AdminAccessRedirect target="/admin/usuarios" />;
 
   if (ruta === "admin") {
-    if (!leerSesionAdmin()) return <AdminPage key={adminContentRevision} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
+    if (!leerSesionAdmin()) return <AdminPage key={`${adminContentRevision}:admin`} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     return <AdminModulePicker content={content} />;
   }
@@ -2559,116 +2693,116 @@ function App() {
     if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
     const portalId = decodeURIComponent(ruta.startsWith("portal/") ? ruta.slice("portal/".length) : ruta.slice("admin/portal/".length));
     if (leerRolSesionAdmin() !== ADMIN_ROLE && !proyectosUsuario().includes(portalId)) return <AdminAccessRedirect target="/modulos" />;
-    return <CustomPortalPage content={content} portalId={portalId} />;
+    return <CustomPortalPage key={portalId} content={content} portalId={portalId} />;
   }
 
   if (ruta === "admin/wallet") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <AdminPage key={adminContentRevision} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
+    return <AdminPage key={`${adminContentRevision}:wallet`} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
   if (ruta === "admin/simulador-orbital-wallet-app") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <OrbitalWalletSimulatorPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
+    return <OrbitalWalletSimulatorPage key="admin-simulator" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
   }
 
   if (["nuevo", "historial", "password", "contenido", "portales"].includes(adminSection)) {
     if (leerSesionAdmin() && leerRolSesionAdmin() !== ADMIN_ROLE) {
       return <AdminAccessRedirect />;
     }
-    return <AdminPage key={adminContentRevision} adminSection={adminSection} comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
+    return <AdminPage key={`${adminContentRevision}:${adminSection}`} adminSection={adminSection} comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
   if (["admin/pay/comunicados", "admin/pay/comunicados/nuevo", "admin/pay/comunicados/historial"].includes(ruta)) {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     const section = ruta.endsWith("/nuevo") ? "nuevo" : ruta.endsWith("/historial") ? "historial" : "comunicados";
-    return <AdminPage key={`${adminContentRevision}-pay-comms`} adminSection={section} project="pay" comunicados={comunicadosPay} content={content} onSave={(items) => guardarComunicadosProyecto("pay", items)} onSaveContent={guardarYActualizarContenido} />;
+    return <AdminPage key={`${adminContentRevision}:pay-comms:${section}`} adminSection={section} project="pay" comunicados={comunicadosPay} content={content} onSave={(items) => guardarComunicadosProyecto("pay", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
   if (ruta === "admin/pay/registros") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayCaseRecordsPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin currentUsername={usuarioSesion} />;
+    return <PayCaseRecordsPage key="admin-records-active" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin currentUsername={usuarioSesion} />;
   }
 
   if (ruta === "admin/pay/registros-eliminados") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayCaseRecordsPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin deletedArchive currentUsername={usuarioSesion} />;
+    return <PayCaseRecordsPage key="admin-records-deleted" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin deletedArchive currentUsername={usuarioSesion} />;
   }
 
   if (ruta === "admin/pay/solicitudes-revisadas") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayCaseChangeHistoryPage content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <PayCaseChangeHistoryPage key="admin-reviewed-requests" content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/pay/casos") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayCasesPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
+    return <PayCasesPage key="admin-cases" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
   }
 
   if (ruta === "admin/pay/reportes") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <OrbitalPayPage content={content} />;
+    return <PayReportsPage key="admin-reports" content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/pay/guia/nueva") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayGuidePage guideId="" edit create isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <PayGuidePage key="admin-new-guide" guideId="" edit create isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta.startsWith("admin/pay/guia/")) {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     const [, , , guideId, action] = ruta.split("/");
-    return <PayGuidePage guideId={decodeURIComponent(guideId || "")} edit={action === "editar"} isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <PayGuidePage key={`${guideId}:${action || "read"}`} guideId={decodeURIComponent(guideId || "")} edit={action === "editar"} isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/identidad-visual") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
-    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="wallet" />;
+    return <AdminPayIdentityPage key="identity-wallet" content={content} onSaveContent={guardarYActualizarContenido} project="wallet" />;
   }
 
   if (ruta === "admin/identidad-visual/principal") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
-    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} project="main" />;
+    return <AdminPayIdentityPage key="identity-main" content={content} onSaveContent={guardarYActualizarContenido} project="main" />;
   }
 
   if (ruta === "admin/identidad-visual/pay") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     if (!configLoaded) return <div className="app" style={getBrandStyles(content)} />;
-    return <AdminPayIdentityPage content={content} onSaveContent={guardarYActualizarContenido} />;
+    return <AdminPayIdentityPage key="identity-pay" content={content} onSaveContent={guardarYActualizarContenido} />;
   }
 
   if (ruta.startsWith("admin/identidad-visual/portal/")) {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     const portalId = decodeURIComponent(ruta.slice("admin/identidad-visual/portal/".length));
-    return <AdminPortalIdentityPage content={content} portalId={portalId} />;
+    return <AdminPortalIdentityPage key={portalId} content={content} portalId={portalId} />;
   }
 
   if (ruta === "admin/pay") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <OrbitalPayPage content={content} comunicados={comunicadosPay} />;
+    return <OrbitalPayPage key="admin-pay" content={content} comunicados={comunicadosPay} />;
   }
 
   if (ruta === "admin/pay/opciones") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
-    return <PayOptionsPage content={content} getBrandStyles={getBrandStyles} Header={Header} PortalIcon={PortalIcon} />;
+    return <PayOptionsPage key="admin-pay-options" content={content} getBrandStyles={getBrandStyles} Header={Header} PortalIcon={PortalIcon} />;
   }
 
   if (!leerSesionAdmin()) {
@@ -2689,21 +2823,21 @@ function App() {
     if (!isPayRoute && !allowedProjects.includes("wallet")) return <AdminAccessRedirect target="/modulos" />;
   }
 
-  if (ruta === "modulos") return <ModulePicker content={content} />;
-  if (ruta === "simulador-orbital-wallet-app") return <OrbitalWalletSimulatorPage content={content} getBrandStyles={getBrandStyles} Header={Header} />;
-  if (ruta === "orbital-pay") return <OrbitalPayPage content={content} comunicados={comunicadosPay} />;
-  if (ruta === "orbital-pay/comunicados") return <CommunicationsPage comunicados={comunicadosPay} content={content} project="pay" />;
-  if (ruta === "orbital-pay/comunicados/anteriores") return <CommunicationsPage comunicados={comunicadosPay} content={content} previousOnly project="pay" />;
-  if (ruta === "orbital-pay/casos") return <PayCasesPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} />;
-  if (ruta === "orbital-pay/registros") return <PayCaseRecordsPage content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} currentUsername={usuarioSesion} />;
+  if (ruta === "modulos") return <ModulePicker key="module-picker" content={content} />;
+  if (ruta === "simulador-orbital-wallet-app") return <OrbitalWalletSimulatorPage key="wallet-simulator" content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+  if (ruta === "orbital-pay") return <OrbitalPayPage key="user-pay" content={content} comunicados={comunicadosPay} />;
+  if (ruta === "orbital-pay/comunicados") return <CommunicationsPage key="pay-comms-current" comunicados={comunicadosPay} content={content} project="pay" />;
+  if (ruta === "orbital-pay/comunicados/anteriores") return <CommunicationsPage key="pay-comms-previous" comunicados={comunicadosPay} content={content} previousOnly project="pay" />;
+  if (ruta === "orbital-pay/casos") return <PayCasesPage key="user-cases" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} />;
+  if (ruta === "orbital-pay/registros") return <PayCaseRecordsPage key="user-records" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} currentUsername={usuarioSesion} />;
   if (ruta.startsWith("orbital-pay/guia/")) {
     const [, , guideId, action] = ruta.split("/");
     if (action === "editar") return <AdminAccessRedirect target="/orbital-pay" />;
-    return <PayGuidePage guideId={decodeURIComponent(guideId || "")} edit={false} isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <PayGuidePage key={`user:${guideId}`} guideId={decodeURIComponent(guideId || "")} edit={false} isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "documentos/preguntas-frecuentes") {
-    return <DocumentPage document={{ icon: "❓", title: content.faqLinkTitle, content: content.faqContent, url: content.faqUrl }} category={{ title: content.faqTitle }} content={content} />;
+    return <DocumentPage key="document-faq" document={{ icon: "❓", title: content.faqLinkTitle, content: content.faqContent, url: content.faqUrl }} category={{ title: content.faqTitle }} content={content} />;
   }
 
   if (ruta.startsWith("documentos/")) {
@@ -2711,16 +2845,16 @@ function App() {
     const category = content.categories.find((item) => item.target === categoryTarget);
     const document = category?.documents.find((item) => slugifyDocumentTitle(item.title) === documentSlug);
     if (category && document) {
-      return <DocumentPage document={document} category={category} content={content} />;
+      return <DocumentPage key={ruta} document={document} category={category} content={content} />;
     }
   }
 
   if (ruta === "comunicados") {
-    return <CommunicationsPage comunicados={comunicadosWallet} content={content} />;
+    return <CommunicationsPage key="wallet-comms-current" comunicados={comunicadosWallet} content={content} />;
   }
 
   if (ruta === "comunicados/anteriores") {
-    return <CommunicationsPage comunicados={comunicadosWallet} content={content} previousOnly />;
+    return <CommunicationsPage key="wallet-comms-previous" comunicados={comunicadosWallet} content={content} previousOnly />;
   }
 
   const categoryContent = content.categories.find((categoria) => categoria.target === ruta);
@@ -2732,7 +2866,7 @@ function App() {
       description: categoryContent.description,
       documents: categoryContent.documents || [],
     };
-    return <CategoryPage category={category} categoryContent={categoryContent} content={content} onConsultation={registrarYActualizar} />;
+    return <CategoryPage key={ruta} category={category} categoryContent={categoryContent} content={content} onConsultation={registrarYActualizar} />;
   }
 
   if (ruta) {
@@ -2874,6 +3008,22 @@ function App() {
       <Footer content={content} />
     </div>
   );
+}
+
+function App() {
+  const [routeRevision, setRouteRevision] = useState(0);
+
+  useEffect(() => {
+    const refreshRoute = () => setRouteRevision((revision) => revision + 1);
+    window.addEventListener("orbital-route-change", refreshRoute);
+    window.addEventListener("popstate", refreshRoute);
+    return () => {
+      window.removeEventListener("orbital-route-change", refreshRoute);
+      window.removeEventListener("popstate", refreshRoute);
+    };
+  }, []);
+
+  return <Suspense fallback={<div className="app" role="status" aria-label="Cargando módulo" />}><AppContent key={routeRevision} /></Suspense>;
 }
 
 export default App;

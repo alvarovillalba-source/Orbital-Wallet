@@ -1,8 +1,12 @@
+import { downloadDisposition, readAsset, saveAsset, serveAsset, usesS3 } from './server/asset-store.js'
+import { bindDataContext, checkDataStore, DataConflictError, initializeDataStore, readData, withDataContext, writeData, writeDataBatch } from './server/data-store.js'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { sanitizeDocument, validateImportUrl, fetchPublicUrl, readLimitedText, documentCsp } from './server/security.js'
+import { createClientIpResolver } from './server/client-ip.js'
+import { previewContentSecurityPolicy } from './server/content-security-policy.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import TurndownService from 'turndown'
@@ -16,7 +20,6 @@ const payCasinosFile = path.resolve(process.cwd(), 'data/pay-casinos.json')
 const payCasesFile = path.resolve(process.cwd(), 'data/pay-cases.json')
 const deletedPayCasesFile = path.resolve(process.cwd(), 'data/pay-casos-eliminados.json')
 const payCaseChangeRequestsFile = path.resolve(process.cwd(), 'data/pay-casos-solicitudes.json')
-const payCaseImagesDirectory = path.resolve(process.cwd(), 'data/pay-casos-imagenes')
 const payGuidesFile = path.resolve(process.cwd(), 'data/pay-guides.json')
 const notificationsFile = path.resolve(process.cwd(), 'data/notificaciones.json')
 const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
@@ -27,28 +30,29 @@ const authSessions = new Map()
 const scryptAsync = promisify(scrypt)
 const loginAttempts = new Map()
 const LOGIN_WINDOW = 15 * 60 * 1000
+const resolveClientIp = createClientIpResolver(process.env.ORBITAL_TRUSTED_PROXY_HOST)
 let activeLogins = 0
 
-function revokeUserSessions(username) {
+async function revokeUserSessions(username) {
   for (const [token, session] of authSessions) {
     if (session.username !== username) continue
-    closeUserSession(session, 'Credenciales o permisos modificados')
+    await closeUserSession(session, 'Credenciales o permisos modificados')
     authSessions.delete(token)
   }
 }
 
-function issueSession(user, response, request) {
+async function issueSession(user, response, request) {
   for (const [token, session] of authSessions) {
     if (session.expiresAt <= Date.now()) {
-      closeUserSession(session, 'Sesión vencida')
+      await closeUserSession(session, 'Sesión vencida')
       authSessions.delete(token)
     }
   }
   const token = randomBytes(32).toString('hex')
   const session = { username: user.username, expiresAt: Date.now() + 8 * 60 * 60 * 1000, historyId: randomBytes(12).toString('hex') }
-  const history = readUserSessionHistory()
+  const history = await readUserSessionHistory()
   history.push({ id: session.historyId, username: user.username, displayName: String(user.displayName || user.name || user.username), role: user.role, loginAt: new Date().toISOString(), logoutAt: null, logoutReason: null })
-  fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+  await writeData(userSessionHistoryFile, history.slice(-5000))
   authSessions.set(token, session)
   const isHttps = Boolean(request.socket?.encrypted || String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')
   response.setHeader('Set-Cookie', `orbital_admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${isHttps ? '; Secure' : ''}`)
@@ -72,42 +76,40 @@ async function verifyLoginPassword(password, storedHash) {
   return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
-function readUserSessionHistory() {
-  if (!fs.existsSync(userSessionHistoryFile)) return []
+async function readUserSessionHistory() {
   try {
-    const history = JSON.parse(fs.readFileSync(userSessionHistoryFile, 'utf8'))
+    const history = await readData(userSessionHistoryFile)
     return Array.isArray(history) ? history : []
   } catch { return [] }
 }
 
-function readUserLoginAttempts() {
-  if (!fs.existsSync(userLoginAttemptsFile)) return []
+async function readUserLoginAttempts() {
   try {
-    const attempts = JSON.parse(fs.readFileSync(userLoginAttemptsFile, 'utf8'))
+    const attempts = await readData(userLoginAttemptsFile)
     return Array.isArray(attempts) ? attempts : []
   } catch { return [] }
 }
 
-function recordFailedLogin({ username, result, blockType = null, blockedUntil = null }) {
-  const attempts = readUserLoginAttempts()
+async function recordFailedLogin({ username, result, blockType = null, blockedUntil = null }) {
+  const attempts = await readUserLoginAttempts()
   attempts.push({ id: randomBytes(12).toString('hex'), username: String(username || '').trim() || '(vacío)', attemptedAt: new Date().toISOString(), result, blockType, blockedUntil })
-  fs.writeFileSync(userLoginAttemptsFile, JSON.stringify(attempts.slice(-5000), null, 2))
+  await writeData(userLoginAttemptsFile, attempts.slice(-5000))
 }
 
-function closeUserSession(session, logoutReason = 'Cierre de sesión') {
+async function closeUserSession(session, logoutReason = 'Cierre de sesión') {
   if (!session?.historyId) return
-  const history = readUserSessionHistory()
+  const history = await readUserSessionHistory()
   const entry = history.find((item) => item.id === session.historyId)
   if (entry && !entry.logoutAt) {
     entry.logoutAt = new Date().toISOString()
     entry.logoutReason = logoutReason
-    fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+    await writeData(userSessionHistoryFile, history.slice(-5000))
   }
   session.historyId = null
 }
 
-function closeOrphanedUserSessions() {
-  const history = readUserSessionHistory()
+async function closeOrphanedUserSessions() {
+  const history = await readUserSessionHistory()
   const timestamp = new Date().toISOString()
   let changed = false
   for (const entry of history) {
@@ -117,7 +119,7 @@ function closeOrphanedUserSessions() {
       changed = true
     }
   }
-  if (changed) fs.writeFileSync(userSessionHistoryFile, JSON.stringify(history.slice(-5000), null, 2))
+  if (changed) await writeData(userSessionHistoryFile, history.slice(-5000))
 }
 
 function hashPassword(password, salt = randomBytes(16).toString('hex')) {
@@ -133,16 +135,17 @@ async function verifyPassword(password, storedHash) {
   return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
-function readCustomModuleIds() {
+async function readCustomModuleIds() {
   try {
-    const modules = JSON.parse(fs.readFileSync(modulesFile, 'utf8'))
+    const modules = await readData(modulesFile)
     return Array.isArray(modules) ? modules.map((module) => module?.id).filter((id) => typeof id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(id)) : []
   } catch { return [] }
 }
 
-function readUsers() {
-  const users = JSON.parse(fs.readFileSync(usuariosFile, 'utf8'))
+async function readUsers() {
+  const users = await readData(usuariosFile)
   let changed = false
+  const allowedProjects = new Set(['wallet', 'pay', ...(await readCustomModuleIds())])
   for (const user of users) {
     if (user.password) {
       user.passwordHash = hashPassword(user.password)
@@ -163,13 +166,12 @@ function readUsers() {
       user.projects = ['wallet', 'pay']
       changed = true
     } else {
-      const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
       const projects = user.projects.filter((project) => allowedProjects.has(project))
       if (projects.length !== user.projects.length) changed = true
       user.projects = projects
     }
   }
-  if (changed) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+  if (changed) await writeData(usuariosFile, users)
   return users
 }
 
@@ -181,7 +183,7 @@ function clearExpiredLockout(user) {
   return true
 }
 
-function registerFailedPassword(user, users) {
+async function registerFailedPassword(user, users) {
   user.failedAttempts = (Number.isInteger(user.failedAttempts) ? user.failedAttempts : 0) + 1
   let blockType = null
   let blockedUntil = null
@@ -204,12 +206,12 @@ function registerFailedPassword(user, users) {
       blockType = 'permanente'
     }
     user.lockedUntil = blockedUntil
-    revokeUserSessions(user.username)
+    await revokeUserSessions(user.username)
   } else {
     result = `Credenciales incorrectas (${user.failedAttempts}/3)`
   }
-  fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
-  recordFailedLogin({ username: user.username, result, blockType, blockedUntil })
+  await writeData(usuariosFile, users)
+  await recordFailedLogin({ username: user.username, result, blockType, blockedUntil })
   return { locked: user.locked, permanent: user.permanentLock, blockedUntil }
 }
 
@@ -237,23 +239,34 @@ function readRequestBody(request) {
   })
 }
 
-function currentSessionUser(request) {
+async function currentSessionUser(request) {
   const token = request.headers.cookie?.match(/(?:^|;\s*)orbital_admin_session=([^;]+)/)?.[1]
   const session = token && authSessions.get(token)
   if (!session || session.expiresAt <= Date.now()) {
     if (token) {
-      closeUserSession(session, 'Sesión vencida')
+      await closeUserSession(session, 'Sesión vencida')
       authSessions.delete(token)
     }
     return null
   }
-  const user = readUsers().find((item) => item.username === session.username)
+  const user = (await readUsers()).find((item) => item.username === session.username)
   if (!user || user.locked || user.blockedByAdmin) {
-    closeUserSession(session, 'Sesión invalidada')
+    await closeUserSession(session, 'Sesión invalidada')
     authSessions.delete(token)
     return null
   }
   return { ...user, sessionToken: token }
+}
+
+async function persistUpload(response, namespace, filename, bytes) {
+  try {
+    await saveAsset(namespace, filename, bytes)
+    return true
+  } catch (error) {
+    console.error('Error al guardar un archivo:', error.name)
+    sendJson(response, 503, { error: 'No se pudo guardar el archivo. Volvé a intentar.' })
+    return false
+  }
 }
 
 function sendJson(response, status, data) {
@@ -262,23 +275,22 @@ function sendJson(response, status, data) {
   response.end(JSON.stringify(data))
 }
 
-function readNotifications() {
-  if (!fs.existsSync(notificationsFile)) return []
+async function readNotifications() {
   try {
-    const notifications = JSON.parse(fs.readFileSync(notificationsFile, 'utf8'))
+    const notifications = await readData(notificationsFile)
     return Array.isArray(notifications) ? notifications : []
   } catch { return [] }
 }
 
-function saveNotifications(notifications) {
-  fs.writeFileSync(notificationsFile, JSON.stringify(notifications.slice(-500), null, 2))
+async function saveNotifications(notifications) {
+  await writeData(notificationsFile, notifications.slice(-500))
 }
 
-function publishNotifications(events, actor) {
+async function publishNotifications(events, actor) {
   if (!events.length) return
   const author = String(actor?.displayName || actor?.name || actor?.username || 'Administración')
   const timestamp = new Date().toISOString()
-  const notifications = readNotifications()
+  const notifications = await readNotifications()
   notifications.push(...events.map((event) => ({
     id: randomBytes(12).toString('hex'),
     ...event,
@@ -286,30 +298,66 @@ function publishNotifications(events, actor) {
     createdAt: timestamp,
     readBy: [],
   })))
-  saveNotifications(notifications)
+  await saveNotifications(notifications)
 }
 
 function plainText(value) {
   return String(value || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim()
 }
 
-function recordGuideChanges(previousGuides, nextGuides, actor) {
+const payGuideHtmlName = (html) => createHash('sha256').update(html).digest('hex') + '.html'
+const validPayGuideHtml = (filename) => typeof filename === 'string' && /^[a-f0-9]{64}\.html$/.test(filename)
+
+async function storePayGuideHtml(guides, previousGuides) {
+  const previousObjects = new Set(previousGuides.map((guide) => guide.htmlObject))
+  const stored = []
+  for (const { htmlObject: _ignored, htmlDownloadUrl: _download, ...guide } of guides) {
+    if (usesS3 && guide.htmlDocument) {
+      const html = sanitizeDocument(guide.htmlDocument)
+      const filename = payGuideHtmlName(html)
+      if (!previousObjects.has(filename)) {
+        await saveAsset('pay-guide-documents', `generated/${filename}`, html, 'text/plain; charset=utf-8')
+        previousObjects.add(filename)
+      }
+      guide.htmlObject = filename
+      delete guide.htmlDocument
+    }
+    stored.push(guide)
+  }
+  return stored
+}
+
+async function hydratePayGuideHtml(guides) {
+  const result = []
+  for (const { htmlObject, ...guide } of guides) {
+    if (validPayGuideHtml(htmlObject)) {
+      const html = await readAsset('pay-guide-documents', `generated/${htmlObject}`)
+      if (!html) throw new Error('No se encontró el HTML de la guía.')
+      guide.htmlDocument = html.toString('utf8')
+      guide.htmlDownloadUrl = `/api/pay/guia-html/${htmlObject}`
+    }
+    result.push(guide)
+  }
+  return result
+}
+
+async function recordGuideChanges(previousGuides, nextGuides, actor) {
   const previous = new Map((previousGuides || []).map((guide) => [String(guide.id), guide]))
   const next = new Map((nextGuides || []).map((guide) => [String(guide.id), guide]))
   const events = []
   for (const [id, guide] of next) {
     const oldGuide = previous.get(id)
-    const signature = (item) => createHash('sha256').update(JSON.stringify({ title: item.title, kind: item.kind, description: item.description, steps: item.steps, content: item.content, htmlDocument: item.htmlDocument, sourceUrl: item.sourceUrl, attachment: item.attachment })).digest('hex')
+    const signature = (item) => createHash('sha256').update(JSON.stringify({ title: item.title, kind: item.kind, description: item.description, steps: item.steps, content: item.content, htmlDocument: item.htmlObject || (item.htmlDocument ? payGuideHtmlName(sanitizeDocument(item.htmlDocument)) : ''), sourceUrl: item.sourceUrl, attachment: item.attachment })).digest('hex')
     if (!oldGuide) events.push({ project: 'pay', title: `Nueva guía: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} agregó una guía de Orbital Pay.`, href: `/orbital-pay/guia/${encodeURIComponent(id)}` })
     else if (signature(oldGuide) !== signature(guide)) events.push({ project: 'pay', title: `Guía actualizada: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} modificó una guía de Orbital Pay.`, href: `/orbital-pay/guia/${encodeURIComponent(id)}` })
   }
   for (const [id, guide] of previous) {
     if (!next.has(id)) events.push({ project: 'pay', title: `Guía eliminada: ${guide.title}`, summary: `${actor?.displayName || actor?.name || 'Administración'} eliminó una guía de Orbital Pay.`, href: '/orbital-pay#documentacion' })
   }
-  publishNotifications(events, actor)
+  await publishNotifications(events, actor)
 }
 
-function recordWalletDocumentChanges(previousConfig, nextConfig, actor) {
+async function recordWalletDocumentChanges(previousConfig, nextConfig, actor) {
   const documents = (config) => (config?.categories || []).flatMap((category) => (category.documents || []).map((document) => ({ category, document, key: `${category.target}:${document.id || document.title}` })))
   const previous = new Map(documents(previousConfig).map((item) => [item.key, item]))
   const next = new Map(documents(nextConfig).map((item) => [item.key, item]))
@@ -324,10 +372,10 @@ function recordWalletDocumentChanges(previousConfig, nextConfig, actor) {
   for (const [key, item] of previous) {
     if (!next.has(key)) events.push({ project: 'wallet', title: `Guía eliminada: ${item.document.title || 'Documento'}`, summary: `Se eliminó una guía de ${item.category.title || 'Orbital Wallet'}.`, href: `/${item.category.target}` })
   }
-  publishNotifications(events, actor)
+  await publishNotifications(events, actor)
 }
 
-function recordCommunicationChanges(previousItems, nextItems, actor) {
+async function recordCommunicationChanges(previousItems, nextItems, actor) {
   const keyFor = (item) => String(item.id || item.publishedAt || `${item.project || 'wallet'}:${item.date || ''}:${item.time || ''}`)
   const previous = new Map((previousItems || []).map((item, index) => [keyFor(item, index), item]))
   const next = new Map((nextItems || []).map((item, index) => [keyFor(item, index), item]))
@@ -347,7 +395,7 @@ function recordCommunicationChanges(previousItems, nextItems, actor) {
     const label = project === 'pay' ? 'Orbital Pay' : 'Orbital Wallet'
     events.push({ project, title: `Comunicado eliminado · ${label}`, summary: plainText(item.message).slice(0, 100) || 'Se eliminó un comunicado.', href: project === 'pay' ? '/orbital-pay/comunicados/anteriores' : '/comunicados/anteriores' })
   }
-  publishNotifications(events, actor)
+  await publishNotifications(events, actor)
 }
 
 function slugifyDocumentTitle(title) {
@@ -383,11 +431,10 @@ function documentoHtmlCompleto(content, title) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>body{margin:0;background:#100d13;color:#f5edf1;font-family:Arial,sans-serif;line-height:1.65}.orbital-import-wrap{max-width:1120px;margin:0 auto;padding:36px 28px 72px}h1,h2,h3{line-height:1.3}img{max-width:100%;height:auto;object-fit:contain}a{color:#ff748a}table{max-width:100%;border-collapse:collapse}td,th{padding:8px;border:1px solid #594452}@media(max-width:700px){.orbital-import-wrap{padding:22px 16px 48px}}</style></head><body><main class="orbital-import-wrap">${source}</main></body></html>`
 }
 
-function guardarHtmlImportado(categoryTarget, title, html, preserveHtml = false) {
+async function guardarHtmlImportado(categoryTarget, title, html, preserveHtml = false) {
   const safeFileKey = createHash('sha256').update(`${categoryTarget}:${title}:${html}`).digest('hex').slice(0, 24)
-  const importDirectory = path.resolve(process.cwd(), 'public', 'document-assets', 'importados')
-  fs.mkdirSync(importDirectory, { recursive: true })
-  fs.writeFileSync(path.join(importDirectory, `${safeFileKey}.html`), sanitizeDocument(preserveHtml ? String(html) : htmlSoloLectura(html)))
+  const safeHtml = sanitizeDocument(preserveHtml ? String(html) : htmlSoloLectura(html))
+  await saveAsset('document-assets', `importados/${safeFileKey}.html`, safeHtml, 'text/plain; charset=utf-8')
   return `/document-assets/importados/${safeFileKey}.html`
 }
 
@@ -451,10 +498,9 @@ async function importarTextoDocumento(url, title) {
   }
 
   const slug = slugifyDocumentTitle(title)
-  const imageDirectory = path.resolve(process.cwd(), 'public', 'document-assets', slug)
+  const importedImages = new Map()
   if (sourceHost.endsWith('.p.clickup-attachments.com') && /<\s*html\b/i.test(sourceText)) {
-    fs.mkdirSync(imageDirectory, { recursive: true })
-    fs.writeFileSync(path.join(imageDirectory, 'original.html'), sourceText)
+    await saveAsset('document-assets', `${slug}/original.html`, sanitizeDocument(sourceText), 'text/plain; charset=utf-8')
   }
   const turndown = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-' })
   turndown.remove(['script', 'style', 'svg', 'button', 'nav'])
@@ -488,8 +534,7 @@ async function importarTextoDocumento(url, title) {
 
         const hash = createHash('sha256').update(imageBytes).digest('hex').slice(0, 16)
         const filename = `${hash}.${extension}`
-        fs.mkdirSync(imageDirectory, { recursive: true })
-        fs.writeFileSync(path.join(imageDirectory, filename), imageBytes)
+        importedImages.set(filename, imageBytes)
         const alt = node.getAttribute('alt') || content || `Captura de ${title}`
         return `![${alt}](/document-assets/${slug}/${filename})\n`
       }
@@ -506,6 +551,7 @@ async function importarTextoDocumento(url, title) {
   if (textWithoutImages.length < 50) {
     throw new Error('El enlace no contiene texto ni capturas de pasos para integrar.')
   }
+  for (const [filename, bytes] of importedImages) await saveAsset('document-assets', `${slug}/${filename}`, bytes)
   return markdown
 }
 
@@ -513,13 +559,11 @@ async function validarUrlImportable(value) {
   return (await validateImportUrl(value)).url
 }
 
-function guardarImagenGuia(bytes, contentType, slug) {
+async function guardarImagenGuia(bytes, contentType, slug) {
   const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[contentType.split(';')[0].toLowerCase()]
   if (!extension || !bytes.length || bytes.length > 5 * 1024 * 1024) return ''
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 20)
-  const directory = path.resolve(process.cwd(), 'public', 'document-assets', 'pay-guides', slug)
-  fs.mkdirSync(directory, { recursive: true })
-  fs.writeFileSync(path.join(directory, `${hash}.${extension}`), bytes)
+  await saveAsset('document-assets', `pay-guides/${slug}/${hash}.${extension}`, bytes)
   return `/document-assets/pay-guides/${slug}/${hash}.${extension}`
 }
 
@@ -623,7 +667,7 @@ async function importarGuiaDesdeUrl(value) {
     const dataImage = image.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i)
     if (dataImage) {
       const type = `image/${dataImage[1].toLowerCase().replace('jpeg', 'jpg').replace('jpg', 'jpeg')}`
-      const localImage = guardarImagenGuia(Buffer.from(dataImage[2], 'base64'), type, documentSlug)
+      const localImage = await guardarImagenGuia(Buffer.from(dataImage[2], 'base64'), type, documentSlug)
       if (localImage) importedImages.set(image, localImage)
     }
   }
@@ -688,9 +732,26 @@ async function importarGuiaDesdeUrl(value) {
 function comunicadosApi() {
   return {
     name: 'comunicados-api',
-    configureServer(server) {
-      closeOrphanedUserSessions()
-      server.middlewares.use(async (request, response, next) => {
+    async configureServer(server) {
+      await initializeDataStore()
+      await withDataContext(closeOrphanedUserSessions)
+      server.middlewares.use((_request, _response, next) => withDataContext(next))
+
+      const use = (route, handler) => {
+        if (typeof route === 'function') {
+          handler = route
+          route = '/'
+        }
+        server.middlewares.use(route, (request, response, next) => {
+          Promise.resolve(handler(request, response, next)).catch((error) => {
+            if (response.headersSent) return response.destroy()
+            if (error instanceof DataConflictError) return sendJson(response, 409, { error: error.message })
+            console.error('Error al atender la solicitud de Orbital Wallet:', error.name)
+            return sendJson(response, 503, { error: 'No se pudo completar la solicitud.' })
+          })
+        })
+      }
+      use(async (request, response, next) => {
         let pathname
         try { pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname) }
         catch { return sendJson(response, 400, { error: 'Dirección inválida.' }) }
@@ -737,41 +798,46 @@ function comunicadosApi() {
             if (!response.writableEnded) abort(408, 'La solicitud tardó demasiado.')
           })
         }
-        const actor = currentSessionUser(request)
-        if (actor?.mustChangePassword && pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password'].includes(pathname)) return sendJson(response, 403, { error: 'Cambiá tu contraseña temporal para continuar.' })
-        if (!pathname.startsWith('/document-assets/')) return next()
+        const actor = await currentSessionUser(request)
+        const isDocumentAsset = pathname.startsWith('/document-assets/')
+        const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password'].includes(pathname)
+        if (actor?.mustChangePassword && (isDocumentAsset || isProtectedApi)) return sendJson(response, 403, { error: 'Cambiá tu contraseña temporal para continuar.' })
+        if (!isDocumentAsset) return next()
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder al documento.' })
         if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
         // Serve the persistent volume in preview too, and protect pre-existing files.
-        const root = path.resolve(process.cwd(), 'public/document-assets')
-        const file = path.resolve(root, pathname.slice('/document-assets/'.length))
-        if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return sendJson(response, 404, { error: 'Documento no encontrado.' })
-        const realRoot = fs.realpathSync(root)
-        const realFile = fs.realpathSync(file)
-        if (!realFile.startsWith(realRoot + path.sep) || !fs.statSync(realFile).isFile()) return sendJson(response, 404, { error: 'Documento no encontrado.' })
-        response.setHeader('Cache-Control', 'private, no-store')
-        const extension = path.extname(realFile).toLowerCase()
-        if (['.html', '.htm'].includes(extension)) {
-          response.setHeader('Content-Type', 'text/html; charset=utf-8')
-          response.setHeader('Content-Security-Policy', documentCsp)
-          return response.end(request.method === 'HEAD' ? undefined : sanitizeDocument(fs.readFileSync(realFile, 'utf8')))
+        const filename = pathname.slice('/document-assets/'.length)
+        if (filename.startsWith('pay-guides/') && actor.role !== 'administrador' && !actor.projects?.includes('pay')) {
+          return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         }
-        const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2' }[extension] || 'application/octet-stream'
-        response.setHeader('Content-Type', mime)
+        if (filename.includes('\\') || /[\x00-\x1f\x7f]/.test(filename) ||
+            filename.split('/').some((part) => !part || part === '.' || part === '..')) {
+          return sendJson(response, 404, { error: 'Documento no encontrado.' })
+        }
+        response.setHeader('Cache-Control', 'private, no-store')
         response.setHeader('Content-Security-Policy', documentCsp)
-        if (mime === 'application/octet-stream') response.setHeader('Content-Disposition', 'attachment')
-        if (request.method === 'HEAD') return response.end()
-        const stream = fs.createReadStream(realFile)
-        stream.on('error', () => response.destroy())
-        stream.pipe(response)
+        const extension = path.extname(filename).toLowerCase()
+        const mime = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2' }[extension] || 'application/octet-stream'
+        if (['.htm', '.html', '.svg', '.css', '.woff', '.woff2'].includes(extension)) {
+          const bytes = await readAsset('document-assets', filename)
+          if (!bytes) return sendJson(response, 404, { error: 'Documento no encontrado.' })
+          response.setHeader('Content-Type', mime)
+          const body = ['.htm', '.html'].includes(extension) ? sanitizeDocument(bytes.toString('utf8')) : bytes
+          return response.end(request.method === 'HEAD' ? undefined : body)
+        }
+        const served = await serveAsset(response, 'document-assets', filename, {
+          contentType: mime, disposition: mime === 'application/octet-stream' ? 'attachment' : undefined,
+          head: request.method === 'HEAD',
+        })
+        if (!served) return sendJson(response, 404, { error: 'Documento no encontrado.' })
       })
-      server.middlewares.use(async (request, response, next) => {
+      use(async (request, response, next) => {
         const method = String(request.method || 'GET').toUpperCase()
         if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return next()
         const pathname = String(request.url || '').split('?')[0]
         if (!pathname.startsWith('/api/')) return next()
         if (['/api/auth/login', '/api/auth/logout'].includes(pathname)) return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (actor?.role !== 'administrador') return next()
         const endpointConfirmsPassword = (
           (pathname === '/api/pay/guias' && ['PUT', 'DELETE'].includes(method))
@@ -787,50 +853,50 @@ function comunicadosApi() {
         return next()
       })
 
-      server.middlewares.use('/api/health', async (request, response, next) => {
+      use('/api/health', async (request, response, next) => {
         if (request.method !== 'GET') return next()
+        await checkDataStore()
         return sendJson(response, 200, { status: 'ok' })
       })
 
-      server.middlewares.use('/api/simulator-config', async (request, response, next) => {
-        const actor = currentSessionUser(request)
+      use('/api/simulator-config', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('wallet'))) return sendJson(response, 403, { error: 'Acceso denegado.' })
         if (request.method === 'GET') {
           try {
-            const config = fs.existsSync(simulatorConfigFile)
-              ? JSON.parse(fs.readFileSync(simulatorConfigFile, 'utf8'))
-              : {}
+            const config = await readData(simulatorConfigFile)
             return sendJson(response, 200, config)
           } catch {
             return sendJson(response, 500, { error: 'No se pudo leer la configuración del simulador.' })
           }
         }
         if (request.method !== 'POST') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         let body = ''
         let tooLarge = false
         request.on('data', (chunk) => {
           if (body.length + chunk.length > 2 * 1024 * 1024) tooLarge = true
           else if (!tooLarge) body += chunk
         })
-        request.on('end', () => {
+        request.on('end', bindDataContext(async () => {
           if (tooLarge) return sendJson(response, 413, { error: 'La configuración supera el tamaño permitido.' })
           try {
             const config = JSON.parse(body)
             if (!config || !Array.isArray(config.ios) || !Array.isArray(config.android)) return sendJson(response, 400, { error: 'La configuración debe incluir funciones de iOS y Android.' })
-            fs.writeFileSync(simulatorConfigFile, JSON.stringify(config, null, 2))
+            await readData(simulatorConfigFile)
+            await writeData(simulatorConfigFile, config)
             return sendJson(response, 200, { ok: true })
           } catch {
             return sendJson(response, 400, { error: 'No se pudo guardar la configuración del simulador.' })
           }
-        })
+        }))
       })
 
-      server.middlewares.use('/api/config', async (request, response, next) => {
+      use('/api/config', async (request, response, next) => {
         if (request.method === 'GET') {
-          const actor = currentSessionUser(request)
+          const actor = await currentSessionUser(request)
           if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para continuar.' })
-          const stored = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+          const stored = await readData(configFile)
           const brandingKeys = ['logoUrl', 'backgroundColor', 'backgroundImage', 'payLogoUrl', 'payBackgroundColor', 'payBackgroundImage', 'mainLogoUrl']
           const allowed = actor.role === 'administrador' || actor.projects?.includes('wallet')
           const configText = JSON.stringify(allowed ? stored : { ...Object.fromEntries(brandingKeys.map((key) => [key, stored[key]])), categories: [], processes: [], faqContent: '', faqUrl: '' })
@@ -847,52 +913,50 @@ function comunicadosApi() {
         }
 
         if (request.method === 'POST') {
-          const actor = currentSessionUser(request)
+          const actor = await currentSessionUser(request)
           if (actor?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
           let body = ''
           request.on('data', (chunk) => {
             body += chunk
           })
-          request.on('end', () => {
+          request.on('end', bindDataContext(async () => {
             try {
               const config = JSON.parse(body)
-              const previousConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'))
-              fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
-              recordWalletDocumentChanges(previousConfig, config, actor)
+              const previousConfig = await readData(configFile)
+              await writeData(configFile, config)
+              await recordWalletDocumentChanges(previousConfig, config, actor)
               response.setHeader('Content-Type', 'application/json')
               response.end(JSON.stringify({ ok: true }))
             } catch {
               response.statusCode = 400
               response.end(JSON.stringify({ ok: false }))
             }
-          })
+          }))
           return
         }
 
         next()
       })
 
-      const canUsePay = (request) => {
-        const user = currentSessionUser(request)
+      const canUsePay = async (request) => {
+        const user = await currentSessionUser(request)
         return user && (user.role === 'administrador' || user.projects?.includes('pay'))
       }
 
-      server.middlewares.use('/api/pay/caso-imagen', async (request, response, next) => {
+      use('/api/pay/caso-imagen', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
-        if (!canUsePay(request)) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         const mimeByExtension = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }
         if (request.method === 'GET') {
+          if (!(await currentSessionUser(request))) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a la imagen.' })
           const fileName = new URL(request.url, 'http://localhost').searchParams.get('file') || ''
           if (!/^[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(fileName)) return sendJson(response, 404, { error: 'Imagen no encontrada.' })
-          const filePath = path.join(payCaseImagesDirectory, fileName)
-          if (!fs.existsSync(filePath)) return sendJson(response, 404, { error: 'Imagen no encontrada.' })
-          response.statusCode = 200
-          response.setHeader('Content-Type', mimeByExtension[fileName.split('.').pop()])
-          response.setHeader('Cache-Control', 'private, no-store')
-          response.setHeader('X-Content-Type-Options', 'nosniff')
-          fs.createReadStream(filePath).pipe(response)
+          const contentType = mimeByExtension[fileName.split('.').pop()]
+          if (!await serveAsset(response, 'pay-casos-imagenes', fileName, { contentType })) {
+            return sendJson(response, 404, { error: 'Imagen no encontrada.' })
+          }
           return
         }
+        if (!(await canUsePay(request))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         const mimeTypes = {
           'image/png': { extension: 'png', valid: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
           'image/jpeg': { extension: 'jpg', valid: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
@@ -909,20 +973,19 @@ function comunicadosApi() {
           if (size > 12 * 1024 * 1024) { tooLarge = true; chunks.length = 0 }
           else if (!tooLarge) chunks.push(chunk)
         })
-        request.on('end', () => {
+        request.on('end', async () => {
           if (tooLarge) return sendJson(response, 413, { error: 'Cada imagen puede pesar hasta 12 MB.' })
           const image = Buffer.concat(chunks)
           if (!image.length || !imageType.valid(image)) return sendJson(response, 400, { error: 'El archivo recibido no es una imagen válida.' })
           const fileName = `${createHash('sha256').update(image).digest('hex').slice(0, 24)}.${imageType.extension}`
-          fs.mkdirSync(payCaseImagesDirectory, { recursive: true })
-          fs.writeFileSync(path.join(payCaseImagesDirectory, fileName), image)
+          if (!await persistUpload(response, 'pay-casos-imagenes', fileName, image)) return
           return sendJson(response, 201, { url: `/api/pay/caso-imagen?file=${fileName}`, name: fileName, size, type: mimeByExtension[imageType.extension] })
         })
       })
 
-      server.middlewares.use('/api/pay/guia-url', async (request, response, next) => {
+      use('/api/pay/guia-url', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede importar guías.' })
         try {
           const { url, password } = await readRequestBody(request)
@@ -935,22 +998,21 @@ function comunicadosApi() {
         }
       })
 
-      server.middlewares.use('/api/pay/guia-archivo', async (request, response, next) => {
-        const actor = currentSessionUser(request)
+      use('/api/pay/guia-archivo', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         if (request.method === 'GET') {
           const fileName = String(request.url || '').split('?')[0].replace(/^\//, '')
           if (!/^[a-f0-9]{48}\.(pdf|docx?|txt|md|html?)$/.test(fileName)) return sendJson(response, 404, { error: 'Documento no encontrado.' })
-          const directory = path.resolve(process.cwd(), 'data', 'pay-guide-documents')
-          const filePath = path.resolve(directory, fileName)
-          if (!filePath.startsWith(directory + path.sep) || !fs.existsSync(filePath)) return sendJson(response, 404, { error: 'Documento no encontrado.' })
           const extension = path.extname(fileName).toLowerCase()
           const mimeTypes = { '.pdf': 'application/pdf', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.htm': 'text/plain; charset=utf-8', '.html': 'text/plain; charset=utf-8' }
           const requestedName = new URL(request.url, 'http://localhost').searchParams.get('name') || fileName
-          response.setHeader('Content-Type', mimeTypes[extension] || 'application/octet-stream')
-          const disposition = ['.pdf', '.txt', '.md'].includes(extension) ? 'inline' : 'attachment'
-          response.setHeader('Content-Disposition', `${disposition}; filename="${path.basename(requestedName).replace(/[\r\n"\\]/g, '_').slice(0, 150)}"`)
-          return fs.createReadStream(filePath).pipe(response)
+          const mode = ['.pdf', '.txt', '.md'].includes(extension) ? 'inline' : 'attachment'
+          if (!await serveAsset(response, 'pay-guide-documents', fileName, {
+            contentType: mimeTypes[extension] || 'application/octet-stream',
+            disposition: downloadDisposition(mode, requestedName),
+          })) return sendJson(response, 404, { error: 'Documento no encontrado.' })
+          return
         }
         if (request.method !== 'POST') return next()
         if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede importar documentos.' })
@@ -964,74 +1026,86 @@ function comunicadosApi() {
         let size = 0
         let tooLarge = false
         request.on('data', (chunk) => { size += chunk.length; if (size > 20 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
-        request.on('end', () => {
+        request.on('end', async () => {
           if (tooLarge) return sendJson(response, 413, { error: 'El documento no puede superar los 20 MB.' })
           if (!size) return sendJson(response, 400, { error: 'El documento está vacío.' })
-          const directory = path.resolve(process.cwd(), 'data', 'pay-guide-documents')
-          fs.mkdirSync(directory, { recursive: true })
-          const fileName = `${createHash('sha256').update(Buffer.concat(chunks)).digest('hex').slice(0, 48)}${extension}`
-          fs.writeFileSync(path.join(directory, fileName), Buffer.concat(chunks))
+          const file = Buffer.concat(chunks)
+          const fileName = `${createHash('sha256').update(file).digest('hex').slice(0, 48)}${extension}`
+          if (!await persistUpload(response, 'pay-guide-documents', fileName, file)) return
           return sendJson(response, 200, { url: `/api/pay/guia-archivo/${fileName}?name=${encodeURIComponent(originalName)}`, name: originalName, size })
         })
       })
 
-      server.middlewares.use('/api/pay/guias', async (request, response, next) => {
+      use('/api/pay/guia-html', async (request, response, next) => {
+        if (request.method !== 'GET') return next()
+        if (!(await canUsePay(request))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
+        const filename = String(request.url || '').split('?')[0].replace(/^\//, '')
+        const guides = await readData(payGuidesFile)
+        if (validPayGuideHtml(filename) && guides.some((guide) => guide.htmlObject === filename)) {
+          if (await serveAsset(response, 'pay-guide-documents', `generated/${filename}`, {
+            contentType: 'text/plain; charset=utf-8', disposition: downloadDisposition('attachment', 'guia.html'),
+          })) return
+        }
+        return sendJson(response, 404, { error: 'Documento no encontrado.' })
+      })
+
+      use('/api/pay/guias', async (request, response, next) => {
         if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
-        if (!fs.existsSync(payGuidesFile)) fs.writeFileSync(payGuidesFile, '[]')
-        if (request.method === 'GET') return sendJson(response, 200, JSON.parse(fs.readFileSync(payGuidesFile, 'utf8')))
+        if (request.method === 'GET') return sendJson(response, 200, await hydratePayGuideHtml(await readData(payGuidesFile)))
         if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar las guías.' })
         try {
           if (request.method === 'DELETE') {
             const input = await readRequestBody(request)
             if (!input || typeof input.id !== 'string' || !input.id.trim() || input.id.length > 200) return sendJson(response, 400, { error: 'Indicá una guía válida para eliminar.' })
             if (!await verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
-            const guides = JSON.parse(fs.readFileSync(payGuidesFile, 'utf8'))
+            const guides = await readData(payGuidesFile)
             const remaining = guides.filter((guide) => String(guide.id) !== input.id)
             if (remaining.length === guides.length) return sendJson(response, 404, { error: 'No se encontró la guía.' })
-            fs.writeFileSync(payGuidesFile, JSON.stringify(remaining, null, 2))
-            recordGuideChanges(guides, remaining, actor)
+            await writeData(payGuidesFile, remaining)
+            await recordGuideChanges(guides, remaining, actor)
             return sendJson(response, 200, { ok: true })
           }
           const input = await readRequestBody(request)
           if (!await verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
           const guides = input.guides
           if (!Array.isArray(guides) || guides.length > 500 || guides.some((guide) => !guide || typeof guide.id !== 'string' || typeof guide.title !== 'string' || !guide.title.trim() || guide.title.length > 200 || typeof guide.kind !== 'string' || typeof guide.description !== 'string' || guide.description.length > 5000 || !Array.isArray(guide.steps) || guide.steps.length > 100 || guide.steps.some((step) => typeof step !== 'string' || step.length > 2000) || typeof (guide.content || '') !== 'string' || (guide.content || '').length > 100000 || (guide.htmlDocument && (typeof guide.htmlDocument !== 'string' || Buffer.byteLength(guide.htmlDocument, 'utf8') > 50 * 1024 * 1024)) || (guide.sourceUrl && (typeof guide.sourceUrl !== 'string' || guide.sourceUrl.length > 4000 || !/^https:\/\//i.test(guide.sourceUrl))) || (guide.attachment && typeof guide.attachment.url !== 'string'))) return sendJson(response, 400, { error: 'Revisá los campos de las guías antes de guardar.' })
-          const previousGuides = JSON.parse(fs.readFileSync(payGuidesFile, 'utf8'))
-          fs.writeFileSync(payGuidesFile, JSON.stringify(guides, null, 2))
-          recordGuideChanges(previousGuides, guides, actor)
+          const previousGuides = await readData(payGuidesFile)
+          const stored = await storePayGuideHtml(guides, previousGuides)
+          await writeData(payGuidesFile, stored)
+          await recordGuideChanges(previousGuides, stored, actor)
           return sendJson(response, 200, { ok: true })
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar las guías.' }) }
       })
 
-      server.middlewares.use('/api/portales', async (request, response, next) => {
+      use('/api/portales', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
-        const user = currentSessionUser(request)
-        const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
+        const user = await currentSessionUser(request)
+        const allowedProjects = new Set(['wallet', 'pay', ...(await readCustomModuleIds())])
         if (!user || (user.role !== 'administrador' && !user.projects?.some((project) => allowedProjects.has(project)))) return sendJson(response, 403, { error: 'No tenés acceso a los portales.' })
-        if (!fs.existsSync(portalsFile)) fs.writeFileSync(portalsFile, '[]')
         if (request.method === 'GET') {
-          const portals = JSON.parse(fs.readFileSync(portalsFile, 'utf8'))
+          const portals = await readData(portalsFile)
           return sendJson(response, 200, user.role === 'administrador' ? portals : portals.filter((portal) => user.projects?.includes(portal.project)))
         }
         if (user.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar los portales.' })
         try {
           const portals = await readRequestBody(request)
           if (!Array.isArray(portals) || portals.some((portal) => !portal || typeof portal.id !== 'string' || typeof portal.name !== 'string' || typeof portal.url !== 'string' || !allowedProjects.has(portal.project) || !/^https?:\/\//i.test(portal.url))) return sendJson(response, 400, { error: 'Revisá los datos y la dirección de cada portal.' })
-          fs.writeFileSync(portalsFile, JSON.stringify(portals, null, 2))
+          await readData(portalsFile)
+          await writeData(portalsFile, portals)
           return sendJson(response, 200, { ok: true })
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar los portales.' }) }
       })
 
-      server.middlewares.use('/api/modulo', async (request, response, next) => {
+      use('/api/modulo', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
-        const user = currentSessionUser(request)
+        const user = await currentSessionUser(request)
         if (!user) return sendJson(response, 403, { error: 'Iniciá sesión para acceder al portal.' })
         const moduleId = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
         if (!/^[a-zA-Z0-9-]{1,80}$/.test(moduleId)) return sendJson(response, 400, { error: 'El portal solicitado no es válido.' })
         try {
-          const modules = fs.existsSync(modulesFile) ? JSON.parse(fs.readFileSync(modulesFile, 'utf8')) : []
+          const modules = await readData(modulesFile)
           const index = modules.findIndex((module) => module.id === moduleId)
           if (index < 0) return sendJson(response, 404, { error: 'No se encontró el portal.' })
           if (user.role !== 'administrador' && !user.projects?.includes(moduleId)) return sendJson(response, 403, { error: 'No tenés acceso a este portal.' })
@@ -1045,19 +1119,18 @@ function comunicadosApi() {
           const validBrand = !updated.brand || (typeof updated.brand.backgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(updated.brand.backgroundColor) && typeof updated.brand.backgroundImage === 'string' && updated.brand.backgroundImage.length <= 4000 && (!updated.brand.backgroundImage || /^https:\/\//i.test(updated.brand.backgroundImage)) && (updated.brand.logoUrl == null || (typeof updated.brand.logoUrl === 'string' && updated.brand.logoUrl.length <= 3 * 1024 * 1024 && (!updated.brand.logoUrl || /^https:\/\//i.test(updated.brand.logoUrl) || /^data:image\/(?:png|jpeg);base64,/i.test(updated.brand.logoUrl)))))
           if (!updated || updated.id !== moduleId || typeof updated.name !== 'string' || !updated.name.trim() || updated.name.length > 80 || typeof updated.description !== 'string' || updated.description.length > 240 || !validContent || !validCommunications || !validLinks || !validBrand) return sendJson(response, 400, { error: 'Revisá el contenido, los comunicados, la identidad visual y los enlaces del portal.' })
           modules[index] = updated
-          fs.writeFileSync(modulesFile, JSON.stringify(modules, null, 2))
+          await writeData(modulesFile, modules)
           return sendJson(response, 200, updated)
         } catch { return sendJson(response, 400, { error: 'No se pudo guardar la configuración del portal.' }) }
       })
 
-      server.middlewares.use('/api/modulos', async (request, response, next) => {
+      use('/api/modulos', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
-        const user = currentSessionUser(request)
+        const user = await currentSessionUser(request)
         if (!user) return sendJson(response, 403, { error: 'Iniciá sesión para ver los portales.' })
-        if (!fs.existsSync(modulesFile)) fs.writeFileSync(modulesFile, '[]')
         if (request.method === 'GET') {
           try {
-            const modules = JSON.parse(fs.readFileSync(modulesFile, 'utf8'))
+            const modules = await readData(modulesFile)
             return sendJson(response, 200, user.role === 'administrador' ? modules : modules.filter((module) => user.projects?.includes(module.id)))
           }
           catch { return sendJson(response, 200, []) }
@@ -1067,60 +1140,60 @@ function comunicadosApi() {
           const modules = await readRequestBody(request)
           const valid = Array.isArray(modules) && modules.length <= 100 && modules.every((module) => module && typeof module.id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(module.id) && typeof module.name === 'string' && module.name.trim() && module.name.length <= 80 && typeof module.description === 'string' && module.description.length <= 240)
           if (!valid || new Set(modules.map((module) => module.id)).size !== modules.length) return sendJson(response, 400, { error: 'Revisá el nombre y la descripción del portal.' })
-          fs.writeFileSync(modulesFile, JSON.stringify(modules, null, 2))
+          await readData(modulesFile)
+          await writeData(modulesFile, modules)
           return sendJson(response, 200, { ok: true, modules })
         } catch { return sendJson(response, 400, { error: 'No se pudieron guardar los portales.' }) }
       })
 
-      server.middlewares.use('/api/pay/casinos', async (request, response, next) => {
+      use('/api/pay/casinos', async (request, response, next) => {
         if (!['GET', 'PUT'].includes(request.method)) return next()
-        if (!canUsePay(request)) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
-        if (!fs.existsSync(payCasinosFile)) fs.writeFileSync(payCasinosFile, '[]')
-        if (request.method === 'GET') return sendJson(response, 200, JSON.parse(fs.readFileSync(payCasinosFile, 'utf8')))
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar casinos y métodos de pago.' })
+        if (!(await canUsePay(request))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
+        if (request.method === 'GET') return sendJson(response, 200, await readData(payCasinosFile))
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede modificar casinos y métodos de pago.' })
         try {
           const casinos = await readRequestBody(request)
           if (!Array.isArray(casinos) || casinos.length > 500 || casinos.some((casino) => !casino || (typeof casino.id !== 'string' && typeof casino.id !== 'number') || typeof casino.name !== 'string' || !casino.name.trim() || casino.name.length > 200 || !['Activo', 'En revisión', 'Inactivo'].includes(casino.status) || (casino.currency != null && !PAY_CURRENCY_CODES.includes(casino.currency)) || !Array.isArray(casino.paymentMethods || []) || (casino.paymentMethods || []).length > 50 || (casino.paymentMethods || []).some((method) => typeof method !== 'string' || !method.trim() || method.length > 100))) return sendJson(response, 400, { error: 'Revisá los datos de casinos y métodos de pago.' })
-          fs.writeFileSync(payCasinosFile, JSON.stringify(casinos, null, 2))
+          await readData(payCasinosFile)
+          await writeData(payCasinosFile, casinos)
           return sendJson(response, 200, { ok: true })
         } catch {
           return sendJson(response, 400, { error: 'No se pudieron guardar los casinos.' })
         }
       })
 
-      server.middlewares.use('/api/pay/reportes', async (request, response, next) => {
+      use('/api/pay/reportes', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         try {
           const input = await readRequestBody(request)
           const textFields = ['account', 'analysis', 'manualReply']
           if (!input || typeof input !== 'object' || typeof input.casinoId !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.date || '') || textFields.some((field) => typeof (input[field] || '') !== 'string' || (input[field] || '').length > 20000) || !input.counts || Object.values(input.counts).some((value) => typeof value !== 'string' || (value && (!/^\d+$/.test(value) || Number(value) > 100000000)))) return sendJson(response, 400, { error: 'Revisá la fecha, los totales y el análisis antes de guardar.' })
           if (input.attachment && (typeof input.attachment.url !== 'string' || !input.attachment.url.startsWith(`/api/pay/documento/${input.casinoId}/`) || typeof input.attachment.name !== 'string')) return sendJson(response, 400, { error: 'El documento adjunto no es válido.' })
-          const casinos = JSON.parse(fs.readFileSync(payCasinosFile, 'utf8'))
+          const casinos = await readData(payCasinosFile)
           const casino = casinos.find((item) => String(item.id) === input.casinoId && item.status === 'Activo')
           if (!casino) return sendJson(response, 404, { error: 'No se encontró un casino activo para guardar el reporte.' })
           const report = { id: randomBytes(16).toString('hex'), title: String(input.title || 'Reporte').slice(0, 200), date: input.date, account: String(input.account || ''), counts: input.counts, analysis: String(input.analysis || ''), manualReply: String(input.manualReply || ''), attachment: input.attachment || null, createdAt: new Date().toISOString(), author: String(actor.displayName || actor.name || actor.username || 'Equipo').slice(0, 120) }
           casino.reports = Array.isArray(casino.reports) ? casino.reports : []
           casino.reports.push(report)
-          fs.writeFileSync(payCasinosFile, JSON.stringify(casinos, null, 2))
+          await writeData(payCasinosFile, casinos)
           return sendJson(response, 201, { report, casino })
         } catch { return sendJson(response, 400, { error: 'No se pudo guardar el reporte.' }) }
       })
 
-      server.middlewares.use('/api/pay/casos-eliminados', async (request, response, next) => {
-        const actor = currentSessionUser(request)
+      use('/api/pay/casos-eliminados', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
         if (!actor || actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar los registros eliminados.' })
         if (request.method !== 'GET') return sendJson(response, 405, { error: 'El archivo de registros eliminados es de solo lectura.' })
-        if (!fs.existsSync(deletedPayCasesFile)) fs.writeFileSync(deletedPayCasesFile, '[]')
-        return sendJson(response, 200, JSON.parse(fs.readFileSync(deletedPayCasesFile, 'utf8')))
+        return sendJson(response, 200, await readData(deletedPayCasesFile))
       })
 
-      server.middlewares.use('/api/pay/casos-solicitudes', async (request, response, next) => {
-        const actor = currentSessionUser(request)
+      use('/api/pay/casos-solicitudes', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         if (request.method === 'GET') {
-          const requests = fs.existsSync(payCaseChangeRequestsFile) ? JSON.parse(fs.readFileSync(payCaseChangeRequestsFile, 'utf8')) : []
+          const requests = await readData(payCaseChangeRequestsFile)
           const visibleRequests = actor.role === 'administrador' ? requests : requests.filter((item) => item.requestedByUsername === actor.username && item.status === 'Pendiente')
           return sendJson(response, 200, visibleRequests.sort((a, b) => new Date(b.requestedAt) - new Date(a.requestedAt)))
         }
@@ -1130,12 +1203,12 @@ function comunicadosApi() {
           if (actor.role === 'administrador' && input.requestMode !== 'agent') return sendJson(response, 403, { error: 'Para solicitar una modificación, cambiá al modo agente.' })
           const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
           if (!input.caseId || !reason || reason.length > 1000 || !input.changes || typeof input.changes !== 'object') return sendJson(response, 400, { error: 'Indicá el motivo y los cambios solicitados.' })
-          const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
+          const cases = await readData(payCasesFile)
           const record = cases.find((item) => String(item.id) === String(input.caseId))
           if (!record || record.createdByUsername !== actor.username) return sendJson(response, 403, { error: 'Solo podés solicitar cambios para un caso que registraste.' })
-          const pending = fs.existsSync(payCaseChangeRequestsFile) ? JSON.parse(fs.readFileSync(payCaseChangeRequestsFile, 'utf8')) : []
+          const pending = await readData(payCaseChangeRequestsFile)
           if (pending.some((item) => item.caseId === record.id && item.status === 'Pendiente')) return sendJson(response, 409, { error: 'Este caso ya tiene una solicitud pendiente de revisión.' })
-          const casinos = JSON.parse(fs.readFileSync(payCasinosFile, 'utf8'))
+          const casinos = await readData(payCasinosFile)
           const change = input.changes
           const casino = casinos.find((item) => String(item.id) === String(change.casinoId) && item.status === 'Activo')
           const paymentMethod = casino?.paymentMethods?.find((item) => item === change.paymentMethod)
@@ -1152,52 +1225,53 @@ function comunicadosApi() {
           if (replacementAttachment) normalizedChanges.attachments = [{ url: replacementAttachment.url, name: replacementAttachment.name, size: replacementAttachment.size, type: replacementAttachment.type }]
           const changeRequest = { id: randomBytes(16).toString('hex'), caseId: record.id, requestedBy: String(actor.displayName || actor.name || actor.username), requestedByUsername: actor.username, requestedAt: new Date().toISOString(), reason, changes: normalizedChanges, originalRecord: { ...record }, previousValues: Object.fromEntries(Object.keys(normalizedChanges).map((key) => [key, record[key]])), status: 'Pendiente' }
           pending.push(changeRequest)
-          fs.writeFileSync(payCaseChangeRequestsFile, JSON.stringify(pending, null, 2))
+          await writeData(payCaseChangeRequestsFile, pending)
           return sendJson(response, 201, changeRequest)
         } catch { return sendJson(response, 400, { error: 'No se pudo guardar la solicitud de cambio.' }) }
       })
 
-      server.middlewares.use('/api/admin/pay/casos-solicitudes-resolver', async (request, response, next) => {
-        const actor = currentSessionUser(request)
+      use('/api/admin/pay/casos-solicitudes-resolver', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
         if (!actor || actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede revisar solicitudes.' })
         if (request.method !== 'POST') return sendJson(response, 405, { error: 'Método no permitido.' })
         try {
           const input = await readRequestBody(request)
           if (!['Aprobada', 'Rechazada'].includes(input.decision)) return sendJson(response, 400, { error: 'Elegí una decisión válida.' })
           if (input.decision === 'Aprobada' && !await verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
-          const requests = fs.existsSync(payCaseChangeRequestsFile) ? JSON.parse(fs.readFileSync(payCaseChangeRequestsFile, 'utf8')) : []
+          const requests = await readData(payCaseChangeRequestsFile)
           const changeRequest = requests.find((item) => item.id === input.requestId && item.status === 'Pendiente')
           if (!changeRequest) return sendJson(response, 404, { error: 'La solicitud ya no está pendiente o no existe.' })
+          let cases
           if (input.decision === 'Aprobada') {
-            const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
+            cases = await readData(payCasesFile)
             const record = cases.find((item) => item.id === changeRequest.caseId)
             if (!record) return sendJson(response, 404, { error: 'El caso ya no está activo y no se puede modificar.' })
             Object.assign(record, changeRequest.changes, { modifiedAt: new Date().toISOString(), modifiedBy: String(actor.displayName || actor.name || actor.username) })
-            fs.writeFileSync(payCasesFile, JSON.stringify(cases, null, 2))
           }
           changeRequest.status = input.decision
           changeRequest.reviewedAt = new Date().toISOString()
           changeRequest.reviewedBy = String(actor.displayName || actor.name || actor.username)
-          fs.writeFileSync(payCaseChangeRequestsFile, JSON.stringify(requests, null, 2))
+          const changes = [[payCaseChangeRequestsFile, requests]]
+          if (cases) changes.push([payCasesFile, cases])
+          await writeDataBatch(changes)
           return sendJson(response, 200, { ok: true, request: changeRequest })
         } catch { return sendJson(response, 400, { error: 'No se pudo resolver la solicitud.' }) }
       })
 
-      server.middlewares.use('/api/pay/casos', async (request, response, next) => {
+      use('/api/pay/casos', async (request, response, next) => {
         if (!['GET', 'POST', 'DELETE'].includes(request.method)) return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
-        if (!fs.existsSync(payCasesFile)) fs.writeFileSync(payCasesFile, '[]')
         if (request.method === 'GET') {
-          const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
+          const cases = await readData(payCasesFile)
           let changed = false
-          const agents = readUsers().filter((item) => item.role === 'agente')
+          const agents = (await readUsers()).filter((item) => item.role === 'agente')
           for (const record of cases) {
             if (record.createdByUsername) continue
             const matches = agents.filter((user) => [user.displayName, user.name, user.username].filter(Boolean).some((name) => name === (record.agentName || record.author)))
             if (matches.length === 1) { record.createdByUsername = matches[0].username; changed = true }
           }
-          if (changed) fs.writeFileSync(payCasesFile, JSON.stringify(cases, null, 2))
+          if (changed) await writeData(payCasesFile, cases)
           return sendJson(response, 200, cases)
         }
         if (request.method === 'DELETE') {
@@ -1209,17 +1283,19 @@ function comunicadosApi() {
           if (!reason || reason.length > 1000) return sendJson(response, 400, { error: 'El motivo de eliminación es obligatorio (máximo 1000 caracteres).' })
           if (!await verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
           if (!caseId) return sendJson(response, 400, { error: 'Falta el identificador del registro.' })
-          const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
+          const cases = await readData(payCasesFile)
           const recordIndex = cases.findIndex((item) => String(item.id) === caseId)
           if (recordIndex < 0) return sendJson(response, 404, { error: 'No se encontró el registro.' })
           const [record] = cases.splice(recordIndex, 1)
-          const deletedCases = fs.existsSync(deletedPayCasesFile) ? JSON.parse(fs.readFileSync(deletedPayCasesFile, 'utf8')) : []
-          const changeRequests = fs.existsSync(payCaseChangeRequestsFile) ? JSON.parse(fs.readFileSync(payCaseChangeRequestsFile, 'utf8')) : []
+          const deletedCases = await readData(deletedPayCasesFile)
+          const changeRequests = await readData(payCaseChangeRequestsFile)
           changeRequests.forEach((item) => { if (item.caseId === record.id && item.status === 'Pendiente') { item.status = 'Cancelada'; item.reviewedAt = new Date().toISOString(); item.reviewedBy = 'Sistema'; item.reviewNote = 'El caso fue eliminado mientras la solicitud estaba pendiente.' } })
           deletedCases.push({ ...record, deletedAt: new Date().toISOString(), deletedBy: String(actor.displayName || actor.name || actor.username || 'Administrador').trim(), deletedByUsername: actor.username, deletionReason: reason })
-          fs.writeFileSync(deletedPayCasesFile, JSON.stringify(deletedCases, null, 2))
-          fs.writeFileSync(payCasesFile, JSON.stringify(cases, null, 2))
-          fs.writeFileSync(payCaseChangeRequestsFile, JSON.stringify(changeRequests, null, 2))
+          await writeDataBatch([
+            [deletedPayCasesFile, deletedCases],
+            [payCasesFile, cases],
+            [payCaseChangeRequestsFile, changeRequests],
+          ])
           return sendJson(response, 200, { ok: true, record })
         }
         try {
@@ -1240,7 +1316,7 @@ function comunicadosApi() {
           if (typeof input.transactionId !== 'string' || !input.transactionId.trim() || input.transactionId.length > 160) return sendJson(response, 400, { error: 'Completá el ID de transacción (máximo 160 caracteres).' })
           if ((input.externalOrderId !== undefined && typeof input.externalOrderId !== 'string') || externalOrderId.length > 160 || (registrationType === 'Normal' && !externalOrderId)) return sendJson(response, 400, { error: registrationType === 'Normal' ? 'El ID de orden externa es obligatorio para un registro normal.' : 'El ID de orden externa no puede superar 160 caracteres.' })
           if (registrationType === 'Manual' && (!manualReason || manualReason.length > 1000)) return sendJson(response, 400, { error: 'El motivo del registro manual es obligatorio y admite hasta 1000 caracteres.' })
-          const casinos = JSON.parse(fs.readFileSync(payCasinosFile, 'utf8'))
+          const casinos = await readData(payCasinosFile)
           const casino = casinos.find((item) => String(item.id) === String(input.casinoId) && item.status === 'Activo')
           if (!casino) return sendJson(response, 400, { error: 'Elegí un casino activo configurado por administración.' })
           const paymentMethod = (casino.paymentMethods || []).find((method) => method === input.paymentMethod)
@@ -1248,29 +1324,26 @@ function comunicadosApi() {
           const currency = monedaSegunCasino(casino) || input.currency
           if (!PAY_CURRENCY_CODES.includes(currency)) return sendJson(response, 400, { error: 'Elegí una moneda válida.' })
           if ((montoUsaDecimales(currency) && Math.abs(input.amount * 100 - Math.round(input.amount * 100)) >= 1e-7) || (!montoUsaDecimales(currency) && !Number.isInteger(input.amount))) return sendJson(response, 400, { error: montoUsaDecimales(currency) ? `El monto en ${currency} admite hasta dos decimales.` : `El monto en ${currency} debe ser entero.` })
-          if (!fs.existsSync(payCasesFile)) fs.writeFileSync(payCasesFile, '[]')
-          const cases = JSON.parse(fs.readFileSync(payCasesFile, 'utf8'))
+          const cases = await readData(payCasesFile)
           const agentName = String(actor.displayName || actor.name || actor.username || 'Agente').trim()
           const record = { id: randomBytes(16).toString('hex'), casinoId: String(casino.id), casino: casino.name, paymentMethod, registrationType, manualReason: registrationType === 'Manual' ? manualReason : '', playerId: input.playerId.trim(), transactionId: input.transactionId.trim(), externalOrderId, attachments, amount: input.amount, currency, operation: input.operation, createdAt: new Date().toISOString(), createdByUsername: actor.username, agentName, author: agentName }
           cases.push(record)
-          fs.writeFileSync(payCasesFile, JSON.stringify(cases, null, 2))
+          await writeData(payCasesFile, cases)
           return sendJson(response, 201, record)
         } catch { return sendJson(response, 400, { error: 'No se pudo guardar el caso.' }) }
       })
 
 
-      server.middlewares.use('/api/pay/documento', async (request, response, next) => {
-        if (!canUsePay(request)) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
+      use('/api/pay/documento', async (request, response, next) => {
+        if (!(await canUsePay(request))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
         if (request.method === 'GET') {
           const [, casinoId = '', fileName = ''] = String(request.url || '').split('?')[0].split('/')
           if (!/^[a-zA-Z0-9_-]{1,80}$/.test(casinoId) || !/^[a-f0-9]{24}\.(xlsx|xls|csv|pdf|doc|docx)$/.test(fileName)) return sendJson(response, 404, { error: 'Documento no encontrado.' })
-          const filePath = path.resolve(process.cwd(), 'data', 'pay-documents', casinoId, fileName)
-          if (!filePath.startsWith(path.resolve(process.cwd(), 'data', 'pay-documents') + path.sep) || !fs.existsSync(filePath)) return sendJson(response, 404, { error: 'Documento no encontrado.' })
           const requestedName = new URL(request.url, 'http://localhost').searchParams.get('name') || fileName
-          const safeName = path.basename(requestedName).replace(/[\r\n"\\]/g, '_').slice(0, 150)
-          response.setHeader('Content-Type', 'application/octet-stream')
-          response.setHeader('Content-Disposition', `attachment; filename="${safeName}"`)
-          return fs.createReadStream(filePath).pipe(response)
+          if (!await serveAsset(response, 'pay-documents', `${casinoId}/${fileName}`, {
+            contentType: 'application/octet-stream', disposition: downloadDisposition('attachment', requestedName),
+          })) return sendJson(response, 404, { error: 'Documento no encontrado.' })
+          return
         }
         if (request.method !== 'POST') return next()
         const originalName = decodeURIComponent(String(request.headers['x-file-name'] || 'documento').slice(0, 180))
@@ -1286,25 +1359,23 @@ function comunicadosApi() {
           if (size > 25 * 1024 * 1024) { tooLarge = true; chunks.length = 0 }
           else if (!tooLarge) chunks.push(chunk)
         })
-        request.on('end', () => {
+        request.on('end', async () => {
           if (tooLarge) return sendJson(response, 413, { error: 'El archivo no puede superar los 25 MB.' })
           if (!size) return sendJson(response, 400, { error: 'El archivo está vacío.' })
           const file = Buffer.concat(chunks)
           const hash = createHash('sha256').update(file).digest('hex').slice(0, 24)
           const fileName = `${hash}${extension}`
-          const directory = path.resolve(process.cwd(), 'data', 'pay-documents', casinoId)
-          fs.mkdirSync(directory, { recursive: true })
-          fs.writeFileSync(path.join(directory, fileName), file)
+          if (!await persistUpload(response, 'pay-documents', `${casinoId}/${fileName}`, file)) return
           return sendJson(response, 200, { url: `/api/pay/documento/${casinoId}/${fileName}?name=${encodeURIComponent(path.basename(originalName))}`, name: path.basename(originalName), size })
         })
       })
 
-      server.middlewares.use('/api/documentos/imagen', async (request, response, next) => {
+      use('/api/documentos/imagen', async (request, response, next) => {
         if (request.method !== 'POST') {
           next()
           return
         }
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
 
         const imageTypes = {
           'image/png': { extension: 'png', signature: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
@@ -1332,7 +1403,7 @@ function comunicadosApi() {
           }
           if (!tooLarge) chunks.push(chunk)
         })
-        request.on('end', () => {
+        request.on('end', async () => {
           if (tooLarge) {
             response.statusCode = 413
             response.setHeader('Content-Type', 'application/json')
@@ -1349,23 +1420,21 @@ function comunicadosApi() {
           }
 
           const filename = `${createHash('sha256').update(image).digest('hex').slice(0, 20)}.${imageType.extension}`
-          const imageDirectory = path.resolve(process.cwd(), 'public', 'document-assets', 'pegadas')
-          fs.mkdirSync(imageDirectory, { recursive: true })
-          fs.writeFileSync(path.join(imageDirectory, filename), image)
+          if (!await persistUpload(response, 'document-assets', `pegadas/${filename}`, image)) return
           response.setHeader('Content-Type', 'application/json')
           response.end(JSON.stringify({ url: `/document-assets/pegadas/${filename}` }))
         })
       })
 
-      server.middlewares.use('/api/documentos/importar', async (request, response, next) => {
+      use('/api/documentos/importar', async (request, response, next) => {
         if (request.method !== 'POST') {
           next()
           return
         }
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
 
         try {
-          const config = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+          const config = await readData(configFile)
           const previousConfig = JSON.parse(JSON.stringify(config))
           const imported = []
           const failed = []
@@ -1397,9 +1466,9 @@ function comunicadosApi() {
             }
           }
 
-          limpiarCapturasSinReferencia(config)
-          fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
-          recordWalletDocumentChanges(previousConfig, config, currentSessionUser(request))
+          await writeData(configFile, config)
+          if (!usesS3) limpiarCapturasSinReferencia(config)
+          await recordWalletDocumentChanges(previousConfig, config, await currentSessionUser(request))
           response.setHeader('Content-Type', 'application/json')
           response.end(JSON.stringify({ config, imported, failed }))
         } catch {
@@ -1409,16 +1478,16 @@ function comunicadosApi() {
         }
       })
 
-      server.middlewares.use('/api/documentos/importar-individual', async (request, response, next) => {
+      use('/api/documentos/importar-individual', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const chunks = []
           for await (const chunk of request) chunks.push(chunk)
           const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
           if (!await verifyPassword(String(input.password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña del administrador no es correcta.' })
-          const storedConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+          const storedConfig = await readData(configFile)
           const previousConfig = JSON.parse(JSON.stringify(storedConfig))
           const config = input.config && Array.isArray(input.config.categories) ? input.config : storedConfig
           const category = (config.categories || []).find((item) => item.target === input.categoryTarget)
@@ -1443,11 +1512,11 @@ function comunicadosApi() {
             }
           }
           content = documentoHtmlCompleto(content, title)
-          input.originalHtmlUrl = guardarHtmlImportado(category.target, title, content, Boolean(input.preserveHtml))
+          input.originalHtmlUrl = await guardarHtmlImportado(category.target, title, content, Boolean(input.preserveHtml))
           const document = { icon: '📄', title, url: sourceUrl, content, ...(input.originalHtmlUrl ? { originalHtmlUrl: input.originalHtmlUrl } : {}) }
           category.documents = [...(category.documents || []), document]
-          fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
-          recordWalletDocumentChanges(previousConfig, config, actor)
+          await writeData(configFile, config)
+          await recordWalletDocumentChanges(previousConfig, config, actor)
           response.setHeader('Content-Type', 'application/json')
           response.end(JSON.stringify({ config, category: category.title, document }))
         } catch (error) {
@@ -1455,9 +1524,9 @@ function comunicadosApi() {
         }
       })
 
-      server.middlewares.use('/api/documentos/guardar-html', async (request, response, next) => {
+      use('/api/documentos/guardar-html', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const input = await readRequestBody(request)
           const categoryTarget = String(input.categoryTarget || '')
@@ -1465,16 +1534,16 @@ function comunicadosApi() {
           const html = String(input.html || '')
           if (!categoryTarget || !title || !/<html\b/i.test(html)) return sendJson(response, 400, { error: 'El documento HTML no es válido.' })
           if (Buffer.byteLength(html, 'utf8') > 50 * 1024 * 1024) return sendJson(response, 413, { error: 'El documento no puede superar 50 MB.' })
-          const originalHtmlUrl = guardarHtmlImportado(categoryTarget, title, html, Boolean(input.preserveHtml))
+          const originalHtmlUrl = await guardarHtmlImportado(categoryTarget, title, html, Boolean(input.preserveHtml))
           return sendJson(response, 200, { originalHtmlUrl })
         } catch (error) {
           return sendJson(response, 400, { error: error.message || 'No se pudo preparar el documento.' })
         }
       })
 
-      server.middlewares.use('/api/documentos/cargar-url', async (request, response, next) => {
+      use('/api/documentos/cargar-url', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const input = await readRequestBody(request)
           let url = await validarUrlImportable(String(input.url || ''))
@@ -1497,52 +1566,52 @@ function comunicadosApi() {
         }
       })
 
-      server.middlewares.use('/api/comunicados', async (request, response, next) => {
+      use('/api/comunicados', async (request, response, next) => {
         if (request.method === 'GET') {
           response.setHeader('Content-Type', 'application/json')
-          const actor = currentSessionUser(request)
+          const actor = await currentSessionUser(request)
           if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para continuar.' })
-          const items = JSON.parse(fs.readFileSync(comunicadosFile, 'utf8'))
+          const items = await readData(comunicadosFile)
           response.end(JSON.stringify(actor.role === 'administrador' ? items : items.filter((item) => actor.projects?.includes(item.project || 'wallet'))))
           return
         }
 
         if (request.method === 'POST') {
-          const actor = currentSessionUser(request)
+          const actor = await currentSessionUser(request)
           if (actor?.role !== 'administrador') return sendJson(response, 403, { ok: false, error: 'Acceso denegado.' })
           let body = ''
           request.on('data', (chunk) => {
             body += chunk
           })
-          request.on('end', () => {
+          request.on('end', bindDataContext(async () => {
             try {
               const comunicados = JSON.parse(body)
               if (!Array.isArray(comunicados)) {
                 throw new Error('Formato inválido')
               }
 
-              const previousCommunications = JSON.parse(fs.readFileSync(comunicadosFile, 'utf8'))
-              fs.writeFileSync(comunicadosFile, JSON.stringify(comunicados, null, 2))
-              recordCommunicationChanges(previousCommunications, comunicados, actor)
+              const previousCommunications = await readData(comunicadosFile)
+              await writeData(comunicadosFile, comunicados)
+              await recordCommunicationChanges(previousCommunications, comunicados, actor)
               response.setHeader('Content-Type', 'application/json')
               response.end(JSON.stringify({ ok: true }))
             } catch {
               response.statusCode = 400
               response.end(JSON.stringify({ ok: false }))
             }
-          })
+          }))
           return
         }
 
         next()
       })
 
-      server.middlewares.use('/api/notificaciones', async (request, response, next) => {
+      use('/api/notificaciones', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (!actor || actor.role !== 'agente') return sendJson(response, 403, { error: 'Las notificaciones están disponibles para agentes.' })
         const allowedProjects = new Set(actor.projects || [])
-        const notifications = readNotifications()
+        const notifications = await readNotifications()
         const visible = notifications.filter((item) => allowedProjects.has(item.project))
         if (request.method === 'GET') {
           const recent = visible.slice(-60).reverse().map((item) => ({ ...item, read: (item.readBy || []).includes(actor.username), readBy: undefined }))
@@ -1557,46 +1626,46 @@ function comunicadosApi() {
             readBy.add(actor.username)
             item.readBy = [...readBy]
           }
-          saveNotifications(notifications)
+          await saveNotifications(notifications)
           return sendJson(response, 200, { ok: true })
         } catch { return sendJson(response, 400, { error: 'No se pudieron actualizar las notificaciones.' }) }
       })
 
-      server.middlewares.use('/api/auth/session', async (request, response, next) => {
+      use('/api/auth/session', async (request, response, next) => {
         if (request.method !== 'GET') return next()
-        const user = currentSessionUser(request)
+        const user = await currentSessionUser(request)
         if (!user) return sendJson(response, 401, { error: 'La sesión no está activa.' })
         return sendJson(response, 200, { user: safeUser(user) })
       })
 
-      server.middlewares.use('/api/admin/users/session-history', async (request, response, next) => {
+      use('/api/admin/users/session-history', async (request, response, next) => {
         if (request.method !== 'GET') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar el historial de sesiones.' })
-        return sendJson(response, 200, readUserSessionHistory().sort((a, b) => new Date(b.loginAt) - new Date(a.loginAt)))
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar el historial de sesiones.' })
+        return sendJson(response, 200, (await readUserSessionHistory()).sort((a, b) => new Date(b.loginAt) - new Date(a.loginAt)))
       })
 
-      server.middlewares.use('/api/admin/users/login-attempts', async (request, response, next) => {
+      use('/api/admin/users/login-attempts', async (request, response, next) => {
         if (request.method !== 'GET') return next()
-        if (currentSessionUser(request)?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar los intentos de acceso.' })
-        return sendJson(response, 200, readUserLoginAttempts().sort((a, b) => new Date(b.attemptedAt) - new Date(a.attemptedAt)))
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar los intentos de acceso.' })
+        return sendJson(response, 200, (await readUserLoginAttempts()).sort((a, b) => new Date(b.attemptedAt) - new Date(a.attemptedAt)))
       })
 
-      server.middlewares.use('/api/auth/login', async (request, response, next) => {
+      use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
           const { username, password } = await readRequestBody(request)
           if (typeof username !== 'string' || username.length > 120 || typeof password !== 'string' || password.length > 1024) return sendJson(response, 400, { error: 'Credenciales inválidas.' })
           const normalizedUsername = username.trim()
-          const ipKey = `ip:${request.socket.remoteAddress}`
+          const ipKey = `ip:${await resolveClientIp(request)}`
           const accountKey = `account:${normalizedUsername}`
-          let users = readUsers()
+          let users = await readUsers()
           let user = users.find((item) => item.username === normalizedUsername)
-          if (user && clearExpiredLockout(user)) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          if (user && clearExpiredLockout(user)) await writeData(usuariosFile, users)
           const ipAllowed = allowLogin(ipKey, 60)
           if (!ipAllowed) {
             const blockedUntilMs = loginAttempts.get(ipKey)?.until || Date.now() + LOGIN_WINDOW
             const blockedUntil = new Date(blockedUntilMs).toISOString()
-            recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
+            await recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
             response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
             return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente más tarde.' })
           }
@@ -1604,14 +1673,14 @@ function comunicadosApi() {
             const permanent = Boolean(user.permanentLock || user.blockedByAdmin)
             const blockedUntilMs = user.lockedUntil ? Date.parse(user.lockedUntil) : 0
             if (!permanent && blockedUntilMs > Date.now()) response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
-            recordFailedLogin({ username: normalizedUsername, result: permanent ? 'Intento de acceso a cuenta bloqueada permanentemente' : 'Intento durante bloqueo temporal', blockType: permanent ? 'permanente' : 'temporal', blockedUntil: user.lockedUntil })
+            await recordFailedLogin({ username: normalizedUsername, result: permanent ? 'Intento de acceso a cuenta bloqueada permanentemente' : 'Intento durante bloqueo temporal', blockType: permanent ? 'permanente' : 'temporal', blockedUntil: user.lockedUntil })
             return sendJson(response, 423, { error: permanent ? 'La cuenta está bloqueada permanentemente. Contactá a otro administrador para restablecer el acceso.' : `La cuenta está bloqueada temporalmente hasta ${new Date(user.lockedUntil).toLocaleString('es-PY', { timeZone: 'America/Asuncion' })}.` })
           }
           const accountAllowed = allowLogin(accountKey, 10)
           if (!accountAllowed) {
             const blockedUntilMs = loginAttempts.get(accountKey)?.until || Date.now() + LOGIN_WINDOW
             const blockedUntil = new Date(blockedUntilMs).toISOString()
-            recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
+            await recordFailedLogin({ username: normalizedUsername, result: 'Bloqueo temporal por exceso de intentos', blockType: 'temporal', blockedUntil })
             response.setHeader('Retry-After', String(Math.max(1, Math.ceil((blockedUntilMs - Date.now()) / 1000))))
             return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente más tarde.' })
           }
@@ -1621,14 +1690,14 @@ function comunicadosApi() {
           let valid
           try { valid = await verifyLoginPassword(password, user?.passwordHash) }
           finally { activeLogins-- }
-          users = readUsers()
+          users = await readUsers()
           user = users.find((item) => item.username === normalizedUsername)
           valid = valid && user?.passwordHash === checkedHash
           if (!user) {
-            recordFailedLogin({ username: normalizedUsername, result: 'Credenciales incorrectas' })
+            await recordFailedLogin({ username: normalizedUsername, result: 'Credenciales incorrectas' })
             return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
           }
-          if (clearExpiredLockout(user)) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          if (clearExpiredLockout(user)) await writeData(usuariosFile, users)
           if (user.locked || user.blockedByAdmin) {
             const permanent = Boolean(user.permanentLock || user.blockedByAdmin)
             const blockedUntilMs = user.lockedUntil ? Date.parse(user.lockedUntil) : 0
@@ -1636,7 +1705,7 @@ function comunicadosApi() {
             return sendJson(response, 423, { error: permanent ? 'La cuenta está bloqueada permanentemente. Contactá a otro administrador para restablecer el acceso.' : 'La cuenta está bloqueada temporalmente. Intentá nuevamente cuando finalice el plazo.' })
           }
           if (!valid) {
-            const lock = registerFailedPassword(user, users)
+            const lock = await registerFailedPassword(user, users)
             if (lock.locked) {
               const permanent = lock.permanent
               if (lock.blockedUntil) response.setHeader('Retry-After', String(Math.max(1, Math.ceil((Date.parse(lock.blockedUntil) - Date.now()) / 1000))))
@@ -1648,57 +1717,57 @@ function comunicadosApi() {
           user.failedAttempts = 0
           user.locked = false
           user.lockedUntil = null
-          fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          await writeData(usuariosFile, users)
           loginAttempts.delete(accountKey)
-          issueSession(user, response, request)
+          await issueSession(user, response, request)
           return sendJson(response, 200, { user: safeUser(user) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo procesar el inicio de sesión.' })
         }
       })
 
-      server.middlewares.use('/api/auth/logout', async (request, response, next) => {
+      use('/api/auth/logout', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         const token = request.headers.cookie?.match(/(?:^|;\s*)orbital_admin_session=([^;]+)/)?.[1]
         if (token) {
-          closeUserSession(authSessions.get(token))
+          await closeUserSession(authSessions.get(token))
           authSessions.delete(token)
         }
         response.setHeader('Set-Cookie', 'orbital_admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
         return sendJson(response, 200, { ok: true })
       })
 
-      server.middlewares.use('/api/auth/change-password', async (request, response, next) => {
+      use('/api/auth/change-password', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (!actor) return sendJson(response, 401, { error: 'La sesión venció. Iniciá sesión nuevamente.' })
         try {
           const { password, currentPassword } = await readRequestBody(request)
           if (!actor.mustChangePassword && !await verifyPassword(String(currentPassword || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña actual no es correcta.' })
           if (typeof password !== 'string' || password.trim().length < 8) return sendJson(response, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' })
-          const users = readUsers()
+          const users = await readUsers()
           const user = users.find((item) => item.username === actor.username)
           user.passwordHash = hashPassword(password.trim())
           user.mustChangePassword = false
           user.failedAttempts = 0
           user.locked = false
-          fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
-          revokeUserSessions(user.username)
-          issueSession(user, response, request)
+          await writeData(usuariosFile, users)
+          await revokeUserSessions(user.username)
+          await issueSession(user, response, request)
           return sendJson(response, 200, { ok: true })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo guardar la nueva contraseña.' })
         }
       })
 
-      server.middlewares.use('/api/admin/users/reset-password', async (request, response, next) => {
+      use('/api/admin/users/reset-password', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const { username, password } = await readRequestBody(request)
           if (typeof password !== 'string' || password.length < 12) return sendJson(response, 400, { error: 'La contraseña temporal debe tener al menos 12 caracteres.' })
-          const users = readUsers()
+          const users = await readUsers()
           const user = users.find((item) => item.username === username)
           if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
           user.passwordHash = hashPassword(password)
@@ -1709,21 +1778,21 @@ function comunicadosApi() {
           user.permanentLock = false
           user.blockedByAdmin = false
           user.mustChangePassword = true
-          fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
-          revokeUserSessions(user.username)
+          await writeData(usuariosFile, users)
+          await revokeUserSessions(user.username)
           return sendJson(response, 200, { ok: true, user: safeUser(user) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo restablecer la contraseña.' })
         }
       })
 
-      server.middlewares.use('/api/admin/users/unlock', async (request, response, next) => {
+      use('/api/admin/users/unlock', async (request, response, next) => {
         if (request.method !== 'POST') return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const { username } = await readRequestBody(request)
-          const users = readUsers()
+          const users = await readUsers()
           const user = users.find((item) => item.username === username)
           if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
           clearExpiredLockout(user)
@@ -1734,29 +1803,29 @@ function comunicadosApi() {
           user.lockedUntil = null
           user.permanentLock = false
           user.blockedByAdmin = false
-          fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          await writeData(usuariosFile, users)
           return sendJson(response, 200, { ok: true, user: safeUser(user) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo desbloquear el usuario.' })
         }
       })
 
-      server.middlewares.use('/api/usuarios', async (request, response, next) => {
+      use('/api/usuarios', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
-        const actor = currentSessionUser(request)
+        const actor = await currentSessionUser(request)
         if (request.method === 'GET') {
           if (!actor || actor.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
-          const users = readUsers()
+          const users = await readUsers()
           let expired = false
           for (const user of users) if (clearExpiredLockout(user)) expired = true
-          if (expired) fs.writeFileSync(usuariosFile, JSON.stringify(users, null, 2))
+          if (expired) await writeData(usuariosFile, users)
           return sendJson(response, 200, users.map(safeUser))
         }
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
           const submittedUsers = await readRequestBody(request)
-          const currentUsers = readUsers()
-          const allowedProjects = new Set(['wallet', 'pay', ...readCustomModuleIds()])
+          const currentUsers = await readUsers()
+          const allowedProjects = new Set(['wallet', 'pay', ...(await readCustomModuleIds())])
           if (!Array.isArray(submittedUsers) || submittedUsers.some((user) =>
             typeof user.username !== 'string' || !['administrador', 'agente'].includes(user.role) ||
             (user.projects !== undefined && (!Array.isArray(user.projects) || user.projects.some((project) => !allowedProjects.has(project)) || (user.role === 'agente' && user.projects.length === 0)))
@@ -1786,9 +1855,9 @@ function comunicadosApi() {
           if (!updatedUsers.some((user) => user.role === 'administrador')) throw new Error('Debe quedar al menos un administrador.')
           for (const oldUser of currentUsers) {
             const updated = updatedUsers.find((item) => item.username === oldUser.username)
-            if (!updated || oldUser.passwordHash !== updated.passwordHash || oldUser.role !== updated.role || JSON.stringify(oldUser.projects) !== JSON.stringify(updated.projects) || updated.blockedByAdmin || updated.locked) revokeUserSessions(oldUser.username)
+            if (!updated || oldUser.passwordHash !== updated.passwordHash || oldUser.role !== updated.role || JSON.stringify(oldUser.projects) !== JSON.stringify(updated.projects) || updated.blockedByAdmin || updated.locked) await revokeUserSessions(oldUser.username)
           }
-          fs.writeFileSync(usuariosFile, JSON.stringify(updatedUsers, null, 2))
+          await writeData(usuariosFile, updatedUsers)
           return sendJson(response, 200, { ok: true, users: updatedUsers.map(safeUser) })
         } catch {
           return sendJson(response, 400, { ok: false, error: 'No se pudieron guardar los usuarios.' })
@@ -1797,16 +1866,19 @@ function comunicadosApi() {
     },
     // Keep API routes available in the single-instance Compose deployment and local build preview.
     configurePreviewServer(server) {
-      comunicadosApi().configureServer(server)
+      return comunicadosApi().configureServer(server)
     },
   }
 }
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [comunicadosApi(), react()],
+  plugins: [comunicadosApi(), previewContentSecurityPolicy(), react()],
   optimizeDeps: {
     include: ['exceljs'],
+  },
+  preview: {
+    allowedHosts: ['ddhsgtasufr.duckdns.org', 'localhost', '127.0.0.1'],
   },
   server: {
     host: '127.0.0.1',

@@ -4,11 +4,31 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { scryptSync } from 'node:crypto'
+import { createHash, scryptSync } from 'node:crypto'
 import { createServer, preview } from 'vite'
 import { sanitizeDocument, isPublicAddress, validateImportUrl, createPublicLookup, readLimitedText } from '../server/security.js'
+import { createClientIpResolver } from '../server/client-ip.js'
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+
+test('login addresses are separated by client only behind the configured proxy', async () => {
+  const resolve = createClientIpResolver('proxy', async (host, options) => {
+    assert.equal(host, 'proxy')
+    assert.deepEqual(options, { all: true })
+    return [{ address: '172.18.0.2' }]
+  })
+  const request = (peer, forwarded) => ({
+    socket: { remoteAddress: peer },
+    headers: { 'x-orbital-client-ip': forwarded },
+  })
+  assert.equal(await resolve(request('::ffff:172.18.0.2', '192.0.2.8')), '192.0.2.8')
+  assert.equal(await resolve(request('172.18.0.2', '2001:0db8::9')), '2001:db8::9')
+  assert.equal(await resolve(request('172.18.0.3', '192.0.2.8')), '172.18.0.3')
+  assert.equal(await resolve(request('172.18.0.2', '192.0.2.8, 192.0.2.9')), '172.18.0.2')
+  assert.equal(await createClientIpResolver()(request('172.18.0.2', '192.0.2.8')), '172.18.0.2')
+  const unavailable = createClientIpResolver('proxy', async () => { throw new Error('lookup failed') })
+  assert.equal(await unavailable(request('172.18.0.2', '192.0.2.8')), '172.18.0.2')
+})
 
 test('documents retain formatting but remove active HTML', () => {
   const html = sanitizeDocument('<html><head><style>p{color:red}</style><meta http-equiv="refresh" content="0;url=https://example.com"></head><body><p onclick="alert(1)">Hola</p><script>alert(1)</script><iframe srcdoc="bad"></iframe><a href="javascript:alert(1)">link</a></body></html>')
@@ -38,7 +58,7 @@ test('API and static protections work in development and production preview', as
   for (const mode of ['development', 'preview']) {
     await t.test(mode, async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbital-security-'))
-      const write = (name, value) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)) }
+      const write = (name, value) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)) }
       const password = 'Security-fixture-password-123'
       const passwordHash = 'test-salt:' + scryptSync(password, 'test-salt', 64).toString('hex')
       write('data/usuarios.json', [
@@ -55,8 +75,15 @@ test('API and static protections work in development and production preview', as
       write('data/site-config.json', { categories: [{ target: 'review', documents: [] }], faqContent: 'private-wallet', processes: [{ title: 'private-process' }], mainLogoUrl: '' })
       write('data/comunicados.json', [{ project: 'wallet', message: 'private-wallet' }, { project: 'pay', message: 'private-pay' }])
       write('public/document-assets/old.html', '<html><head><style>p{color:red}</style></head><body><script>alert(1)</script><p onclick="alert(1)">Document</p></body></html>')
-      write('dist/index.html', '<html><body>Fixture</body></html>')
+      const shellScript = 'document.documentElement.dataset.theme = "dark";'
+      const studioScript = 'document.documentElement.dataset.studio = "ready";'
+      write('dist/index.html', `<html><body>Fixture<script>${shellScript}</script></body></html>`)
+      write('dist/orbital-studio.html', `<html><body>Studio<script>${studioScript}</script></body></html>`)
       write('dist/document-assets/old.html', '<script>unsafe-build-copy</script>')
+      const capture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jO1sAAAAASUVORK5CYII=', 'base64')
+      const captureName = '123456789abcdef012345678.png'
+      const captureUrl = '/api/pay/caso-imagen?file=' + captureName
+      write('data/pay-casos-imagenes/' + captureName, capture)
       let server
       process.chdir(dir)
       try {
@@ -68,6 +95,20 @@ test('API and static protections work in development and production preview', as
           return fetch(base + url, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined })
         }
         async function login(username) { const response = await call('/api/auth/login', { body: { username, password } }); assert.equal(response.status, 200); assert.equal((await response.json()).user.sessionToken, undefined); return response.headers.get('set-cookie').split(';')[0] }
+        if (mode === 'preview') {
+          const hash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'"
+          const home = (await call('/')).headers.get('content-security-policy')
+          const admin = (await call('/admin/studio')).headers.get('content-security-policy')
+          const studio = (await call('/orbital-studio.html')).headers.get('content-security-policy')
+          assert.ok(home.includes(hash(shellScript)))
+          assert.equal(admin, home)
+          assert.ok(studio.includes(hash(studioScript)))
+          assert.match(studio, /script-src[^;]*https:\/\/cdn\.jsdelivr\.net/)
+          for (const policy of [home, studio]) {
+            assert.match(policy, /script-src-attr 'none'/)
+            assert.doesNotMatch(policy, /script-src [^;]*'unsafe-inline'/)
+          }
+        }
         for (const url of ['/data/usuarios.json', '/@fs/' + path.join(dir, 'data/usuarios.json'), '/public/document-assets/old.html', '/dist/document-assets/old.html']) assert.equal((await call(url)).status, 404, url)
         for (const url of ['/api/config', '/api/comunicados', '/document-assets/old.html']) assert.equal((await call(url)).status, 401, url)
         const adminCookie = await login('admin')
@@ -107,6 +148,10 @@ test('API and static protections work in development and production preview', as
         assert.equal((await imageUpload()).status, 403)
         const agentCookie = await login('agent')
         assert.equal((await imageUpload(agentCookie)).status, 403)
+        assert.equal((await call('/document-assets/old.html', { cookie: agentCookie })).status, 403)
+        assert.equal((await call('/document-assets/old.html', { cookie: agentCookie, method: 'HEAD' })).status, 403)
+        assert.equal((await call(captureUrl)).status, 401)
+        assert.equal((await call(captureUrl, { cookie: agentCookie })).status, 403)
         assert.equal((await imageUpload(adminCookie)).status, 401)
         assert.equal((await imageUpload(adminCookie, { 'x-admin-password': password, 'Content-Type': 'text/plain' })).status, 415)
         assert.equal((await imageUpload(adminCookie, { 'x-admin-password': password })).status, 400)
@@ -122,6 +167,11 @@ test('API and static protections work in development and production preview', as
         assert.equal(streamed.status, 413)
         assert.equal((await call('/api/auth/login', { body: { username: 'admin', password }, headers: { Origin: 'https://evil.example' } })).status, 403)
         const payCookie = await login('pay-only')
+        assert.equal((await call('/document-assets/old.html', { cookie: payCookie })).status, 200)
+        const payUpload = await fetch(base + '/api/pay/caso-imagen', {
+          method: 'POST', headers: { Cookie: payCookie, 'Content-Type': 'image/png' }, body: capture,
+        })
+        assert.equal(payUpload.status, 201)
         assert.deepEqual((await (await call('/api/modulos', { cookie: payCookie })).json()).map((module) => module.id), [])
         const payConfig = await (await call('/api/config', { cookie: payCookie })).json()
         assert.deepEqual(payConfig.categories, [])
@@ -162,6 +212,12 @@ test('API and static protections work in development and production preview', as
         const changed = await call('/api/auth/change-password', { cookie: agentCookie, body: { password: 'New-fixture-password-456' } })
         assert.equal(changed.status, 200)
         const newCookie = changed.headers.get('set-cookie').split(';')[0]
+        assert.equal((await call('/document-assets/old.html', { cookie: newCookie })).status, 200)
+        assert.equal((await call('/document-assets/old.html', { cookie: newCookie, method: 'HEAD' })).status, 200)
+        const sharedImage = await call(captureUrl, { cookie: newCookie })
+        assert.equal(sharedImage.status, 200)
+        assert.deepEqual(Buffer.from(await sharedImage.arrayBuffer()), capture)
+        assert.equal((await call('/api/pay/caso-imagen', { cookie: newCookie, method: 'POST' })).status, 403)
         assert.equal((await call('/api/auth/session', { cookie: agentCookie })).status, 401)
         const session = await call('/api/auth/session', { cookie: newCookie })
         assert.equal(session.status, 200)

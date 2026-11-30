@@ -2,6 +2,22 @@ services:
   app:
     build: .
     restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      ORBITAL_MONGO_HOST: mongo:27017
+      ORBITAL_MONGO_USER: orbital_app
+      ORBITAL_MONGO_PASSWORD: ${ORBITAL_MONGO_PASSWORD:?Configurá ORBITAL_MONGO_PASSWORD en .env}
+      ORBITAL_S3_BUCKET: ${ORBITAL_S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-us-east-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_EC2_METADATA_DISABLED: "true"
+      ORBITAL_TRUSTED_PROXY_HOST: proxy
+    networks:
+      - default
+      - database
     expose:
       - "4173"
     volumes:
@@ -13,6 +29,27 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: orbital_root
+      MONGO_INITDB_ROOT_PASSWORD: ${ORBITAL_MONGO_ROOT_PASSWORD:?Configurá ORBITAL_MONGO_ROOT_PASSWORD en .env}
+      ORBITAL_MONGO_USER: orbital_app
+      ORBITAL_MONGO_PASSWORD: ${ORBITAL_MONGO_PASSWORD:?Configurá ORBITAL_MONGO_PASSWORD en .env}
+    networks:
+      - database
+    volumes:
+      - orbital_mongo:/data/db
+      - ./docker/mongo-init.sh:/docker-entrypoint-initdb.d/10-orbital.sh:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--host", "mongo", "--quiet", "--norc", "--eval", "if (!db.adminCommand({ hello: 1 }).isWritablePrimary) quit(1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 9
 
   proxy:
     image: caddy:2-alpine
@@ -36,3 +73,9 @@ volumes:
   orbital_documents:
   caddy_data:
   caddy_config:
+  orbital_mongo:
+    name: ${ORBITAL_MONGO_VOLUME:-${COMPOSE_PROJECT_NAME}_orbital_mongo}
+
+networks:
+  database:
+    internal: true

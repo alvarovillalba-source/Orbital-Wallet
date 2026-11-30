@@ -4671,6 +4671,8 @@ footer small {
 .pay-casino-heading-copy { flex: 0 0 40%; min-width: 360px; }
 .pay-casino-heading-copy h1 { margin: 8px 0 7px; }
 .pay-casino-actions { display: grid; flex: 1 1 0; min-width: 0; grid-template-columns: repeat(3, minmax(145px, 1fr)) auto; align-items: stretch; gap: 10px; }
+.pay-casino-actions-admin { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pay-casino-actions-admin .pay-total { grid-column: 1 / -1; justify-self: end; }
 .pay-casino-action {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 16px;
@@ -4693,6 +4695,8 @@ footer small {
 .pay-casino-action > span:nth-child(2) { display: grid; min-width: 0; gap: 4px; }
 .pay-casino-action strong { overflow: hidden; color: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .pay-casino-action small { overflow: hidden; color: #9ca9bb; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.pay-casino-actions-admin .pay-casino-action strong,
+.pay-casino-actions-admin .pay-casino-action small { white-space: normal; }
 .pay-casino-action-arrow { width: 15px; height: 15px; color: #ff8290; transition: transform .18s ease; }
 .pay-casino-action:hover .pay-casino-action-arrow { transform: translateX(2px); }
 .pay-casino-actions .pay-total { display: grid; grid-template-columns: 34px auto; align-content: center; align-items: center; column-gap: 9px; min-width: 145px; padding: 12px; border-color: #303a49; background: rgba(255, 255, 255, .035); }
@@ -4793,8 +4797,12 @@ footer small {
 :root[data-theme="light"] .casino-report-count { color: #526170; }
 :root[data-theme="light"] .casino-report-content { border-color: #d8dfe8; background: #f8fafc; }
 :root[data-theme="light"] .portal-card-icon { border-color: #f0c5cb; background: #fff0f2; }
+@media (max-width: 1380px) {
+  .pay-casino-actions-admin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 1100px) {
   .pay-casino-heading { align-items: stretch; flex-direction: column; }
+  .pay-casino-heading-copy { min-width: 0; }
   .pay-casino-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pay-casino-actions .pay-total { min-width: 0; }
 }
@@ -6456,3 +6464,12 @@ body {
   .app .pay-options-page .pay-admin-cases-summary { padding: 18px; }
   .app .pay-options-page .pay-admin-cases-metrics { grid-template-columns: 1fr; }
 }
+
+.pay-report-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; grid-column: 1 / -1; padding: 0; margin: 0; border: 0; min-width: 0; }
+.pay-report-item { margin-top: 14px; padding: 14px; border: 1px solid #71809666; border-radius: 8px; }
+.pay-report-item summary { cursor: pointer; font-weight: 700; }
+.pay-report-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pay-report-item dl { display: flex; flex-wrap: wrap; gap: 14px; }
+.pay-report-item dd { margin: 4px 0 0; }
+.brand-color-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .pay-report-fields, .brand-color-fields { grid-template-columns: minmax(0, 1fr); } }

@@ -146,15 +146,19 @@ function addBlocksFromHtml(htmlText,sourceName){
  Array.from(contentRoot.childNodes).forEach(n=>{if(n.nodeType===1)addNode(n);else if(n.nodeType===3&&n.textContent.trim())addBlock('p',escapeHTML(n.textContent.trim()),{source:sourceName});});
  if(!blocks.length&&root.textContent.trim())addBlock('p',escapeHTML(root.textContent.trim()),{source:sourceName});
 }
+const pdfJsBaseUrl='https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/';
 async function readFile(file){
  const e=ext(file.name);
  if(allowedImage.test(file.name)){const data=await fileToData(file);addBlock('image',data,{alt:file.name,caption:file.name,source:file.name});return;}
  if(e==='txt'){addBlock('heading',file.name.replace(/\.[^.]+$/,''),{level:1,source:file.name});const text=await file.text();text.split(/\r?\n/).forEach(line=>{if(line.trim())addBlock('p',escapeHTML(line),{source:file.name});});return;}
  if(e==='html'||e==='htm'){originalHtmlDocument=await file.text();addBlocksFromHtml(originalHtmlDocument,file.name);return;}
  if(e==='docx'){
-   if(!window.mammoth) throw new Error('No se cargó el lector DOCX. Revisá la conexión a Internet y volvé a intentar.');
+   if((!window.mammoth||!window.DOMPurify)&&document.readyState!=='complete'){
+     await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+   }
+   if(!window.mammoth||!window.DOMPurify?.isSupported) throw new Error('No se cargó el lector DOCX. Revisá la conexión a Internet y volvé a intentar.');
    const array=await file.arrayBuffer();
-   const result=await mammoth.convertToHtml({arrayBuffer:array},{convertImage:mammoth.images.imgElement(img=>img.read('base64').then(base64=>({src:'data:'+img.contentType+';base64,'+base64}))),
+   const result=await mammoth.convertToHtml({arrayBuffer:array},{externalFileAccess:false,convertImage:mammoth.images.imgElement(img=>img.read('base64').then(base64=>({src:'data:'+img.contentType+';base64,'+base64}))),
      styleMap:[
        "p[style-name='Title'] => h1:fresh",
        "p[style-name='Subtitle'] => h2:fresh",
@@ -166,14 +170,27 @@ async function readFile(file){
        "p[style-name='Encabezado 2'] => h2:fresh",
        "p[style-name='Encabezado 3'] => h3:fresh"
      ]});
-   addBlocksFromHtml(result.value,file.name);return;
+   addBlocksFromHtml(DOMPurify.sanitize(result.value,{USE_PROFILES:{html:true}}),file.name);return;
  }
  if(e==='pdf'){
-   if(!window.pdfjsLib) throw new Error('No se cargó el lector PDF. Revisá la conexión a Internet y volvé a intentar.');
+   const pdfjs=await import(pdfJsBaseUrl+'legacy/build/pdf.min.mjs').catch(()=>{
+     throw new Error('No se cargó el lector PDF. Revisá la conexión a Internet y volvé a intentar.');
+   });
+   pdfjs.GlobalWorkerOptions.workerSrc=pdfJsBaseUrl+'legacy/build/pdf.worker.min.mjs';
    const data=new Uint8Array(await file.arrayBuffer());
-   const pdf=await pdfjsLib.getDocument({data}).promise;
-   addBlock('heading',file.name.replace(/\.[^.]+$/,''),{level:1,source:file.name});
-   for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const content=await page.getTextContent();const text=content.items.map(x=>x.str).join(' ').trim();if(text){addBlock('heading','Página '+i,{level:3,source:file.name});addBlock('p',escapeHTML(text),{source:file.name});}}
+   const loadingTask=pdfjs.getDocument({
+     data,
+     cMapUrl:pdfJsBaseUrl+'cmaps/',
+     standardFontDataUrl:pdfJsBaseUrl+'standard_fonts/',
+     wasmUrl:pdfJsBaseUrl+'wasm/'
+   });
+   try{
+     const pdf=await loadingTask.promise;
+     addBlock('heading',file.name.replace(/\.[^.]+$/,''),{level:1,source:file.name});
+     for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const content=await page.getTextContent();const text=content.items.map(x=>x.str).join(' ').trim();if(text){addBlock('heading','Página '+i,{level:3,source:file.name});addBlock('p',escapeHTML(text),{source:file.name});}}
+   }finally{
+     await loadingTask.destroy();
+   }
    return;
  }
  throw new Error('Formato no compatible: .'+e);
@@ -420,7 +437,6 @@ window.addEventListener('message',event=>{const data=event.data||{};if(data.type
 window.addEventListener('load',()=>parent.postMessage({type:'orbital-studio-ready'},'*'));
 })();
 </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.9.0/mammoth.browser.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script>if(window.pdfjsLib){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';}</script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.0/mammoth.browser.min.js" integrity="sha384-8NWE3bZDrmRI4IePMoQaEoLhAQ1MmRMJkdNgnGiHRFanTqsFKr0TmK6aSZvFJ/PO" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx" crossorigin="anonymous"></script>
 </body></html>

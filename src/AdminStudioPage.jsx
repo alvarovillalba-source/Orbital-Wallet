@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 
-export default function AdminStudioPage({ content, getBrandStyles, Header, onSaveContent }) {
+export default function AdminStudioPage({ content, getBrandStyles, Header, onPublishedContent }) {
   const { requestPassword, passwordDialog } = useAdminPasswordConfirm();
   const frameRef = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -64,7 +64,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
           });
           const result = await imported.json();
           if (!imported.ok) throw new Error(result.error || "No se pudo publicar el documento en Wallet.");
-          await onSaveContent(result.config);
+          onPublishedContent(result.config);
           frameRef.current?.contentWindow?.postMessage({ type: "orbital-studio-publish-result", ok: true, message: `“${data.title}” se agregó a Wallet · ${result.category}.` }, "*");
         } else if (data.destination === "pay") {
           const listed = await fetch("/api/pay/guias", { cache: "no-cache" });
@@ -108,7 +108,7 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onSav
     const themeObserver = new MutationObserver(sendTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => { window.removeEventListener("message", receive); themeObserver.disconnect(); };
-  }, [content, onSaveContent, busy, requestPassword, portals]);
+  }, [content, onPublishedContent, busy, requestPassword, portals]);
 
   return (
     <div className="app admin-studio-app" style={getBrandStyles(content)}>

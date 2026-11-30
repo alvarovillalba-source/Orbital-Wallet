@@ -267,6 +267,7 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
           <div className="pay-guide-editor-surface"><EditorContent editor={editor} /></div>
           {guide.sourceUrl && <a className="pay-guide-attachment" href={guide.sourceUrl} target="_blank" rel="noreferrer">↗ Ver fuente original</a>}
           {guide.attachment && <a className="pay-guide-attachment" href={guide.attachment.url} target="_blank" rel="noreferrer">📎 Abrir documento importado · {guide.attachment.name}</a>}
+          {guide.htmlDownloadUrl && <a className="pay-guide-attachment" href={guide.htmlDownloadUrl}>Descargar guía HTML</a>}
           {status && <p className="pay-guide-page-status" role="status">{status}</p>}
         </form>
       ) : (
@@ -278,6 +279,7 @@ export default function PayGuidePage({ guideId, edit, create = false, isAdmin, c
           {guide.steps?.length > 0 && <ol className="pay-guide-reader-steps">{guide.steps.map((step, index) => <li key={`${guide.id}-${index}`}>{step}</li>)}</ol>}
           {guide.sourceUrl && <a className="pay-guide-attachment" href={guide.sourceUrl} target="_blank" rel="noreferrer">↗ Ver fuente original</a>}
           {guide.attachment && <a className="pay-guide-attachment" href={guide.attachment.url} target="_blank" rel="noreferrer">📎 Abrir documento importado · {guide.attachment.name}</a>}
+          {guide.htmlDownloadUrl && <a className="pay-guide-attachment" href={guide.htmlDownloadUrl}>Descargar guía HTML</a>}
         </article>
       )}
     </main>

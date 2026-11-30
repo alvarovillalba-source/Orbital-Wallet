@@ -11,6 +11,8 @@
     "test:security": "node --test tests/security.test.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1177.0",
+    "@aws-sdk/s3-request-presigner": "^3.1177.0",
     "@tiptap/extension-color": "^3.31.4",
     "@tiptap/extension-font-family": "^3.31.4",
     "@tiptap/extension-highlight": "^3.31.4",
@@ -25,6 +27,7 @@
     "exceljs": "^4.4.0",
     "jsdom": "^31.0.0",
     "marked": "^18.1.0",
+    "mongodb": "^6.22.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "turndown": "^7.2.4",
