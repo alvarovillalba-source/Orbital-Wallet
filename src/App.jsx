@@ -789,6 +789,25 @@ function WalletHtmlDocumentFrame({ html, htmlUrl, title }) {
       let style = frameDocument.getElementById("orbital-reader-width-theme");
       if (!style) { style = frameDocument.createElement("style"); style.id = "orbital-reader-width-theme"; frameDocument.head.appendChild(style); }
       style.textContent = `.wrap{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}.content{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}${light ? `:root[data-orbital-theme="light"]{color-scheme:light;--bg:#f0ede7;--panel:#fbfaf7;--panel2:#ece8e1;--line:#d8d1c7;--text:#25364a;--muted:#667589}body{background:#f0ede7!important;color:#25364a!important}.sidebar,aside{background:linear-gradient(180deg,#f7f4ef,#eae5dd)!important;border-color:#d8d1c7!important}.sidebar a{color:#344860!important}.sidebar a:hover,.sidebar a.active{background:#eadfe1!important;color:#922d43!important}.topbar{background:#fbfaf7f2!important;border-color:#d8d1c7!important;color:#52647a!important}.intro,.topic,article,.card,.side-note,.shot,.content-card,section.topic{background:#fff!important;border-color:#d8d1c7!important;color:#25364a!important;box-shadow:0 8px 24px #53473512!important}.intro h1,.topic h1,.topic h2,.topic h3,.topic h4{color:#25364a!important}.intro p,.topic p,.topic li,.content-card,footer,figcaption{color:#42546b!important}.note{background:#f7e9e8!important;border-color:#c73350!important;color:#4a3540!important}.toolbar button,.topbar button{background:#fff!important;border-color:#d2c8bd!important;color:#344860!important}.toolbar button.primary,.topbar button.primary{background:#c73350!important;color:#fff!important}a{color:#a9274c!important}` : ""}`;
+      // Some legacy uploads contain only unstyled article markup. Give those a
+      // readable Orbital fallback while leaving authored guide designs intact.
+      let hasAuthoredStyles = false;
+      for (const sheet of frameDocument.styleSheets) {
+        if (["orbital-reader-width-theme", "orbital-reader-fallback"].includes(sheet.ownerNode?.id)) continue;
+        try {
+          if (sheet.cssRules.length) { hasAuthoredStyles = true; break; }
+        } catch {
+          hasAuthoredStyles = true;
+          break;
+        }
+      }
+      let fallback = frameDocument.getElementById("orbital-reader-fallback");
+      if (!hasAuthoredStyles) {
+        if (!fallback) { fallback = frameDocument.createElement("style"); fallback.id = "orbital-reader-fallback"; frameDocument.head.appendChild(fallback); }
+        fallback.textContent = `html{color-scheme:dark;background:#0b0b0b}body{margin:0!important;padding:clamp(24px,4vw,56px)!important;background:#0b0b0b!important;color:#e9e7e7!important;font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif!important}body>*{max-width:1040px;margin-left:auto!important;margin-right:auto!important}h1,h2,h3,h4{color:#f4eeee;font-family:inherit;line-height:1.2}h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.035em}h2{font-size:clamp(23px,3vw,32px)}p,li{color:#aaa6a8}a{color:#ee4760}img,video,iframe{max-width:100%;height:auto}table{max-width:100%;border-collapse:collapse}th,td{padding:10px;border:1px solid #333}blockquote{margin-left:0;padding:12px 18px;border-left:3px solid #ee4760;background:#171717;border-radius:0 10px 10px 0}`;
+      } else if (fallback) {
+        fallback.remove();
+      }
     } catch { /* La fuente HTML sigue disponible dentro del marco aislado. */ }
   };
   useEffect(() => {
