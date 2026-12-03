@@ -862,16 +862,8 @@ function DocumentPage({ document, category, content }) {
               <h1>{document.title}</h1>
             </div>
           </header>
-          {/<html\b/i.test(document.content || "") ? (
+          {document.originalHtmlUrl || /<html\b/i.test(document.content || "") ? (
             <WalletHtmlDocumentFrame html={document.content} htmlUrl={document.originalHtmlUrl} title={document.title} />
-          ) : document.originalHtmlUrl ? (
-            <div className="integrated-document-original">
-              <iframe
-                title={`Documento original: ${document.title}`}
-                src={document.originalHtmlUrl}
-                sandbox="allow-scripts allow-forms allow-downloads allow-modals"
-              />
-            </div>
           ) : document.content ? (
             <div className="integrated-document-content">
               <div dangerouslySetInnerHTML={{ __html: documentoAHtml(document.content) }} />
