@@ -7,8 +7,9 @@ const IOS = {
   personal: "Datos personales", profile: "Perfil", alias: "Con alias", bank: "Con datos de una cuenta",
   own: "A tus cuentas", saved: "Giros guardados", help: "Ayuda y soporte", docs: "Documentación", qr: "QR",
   receipt: "Comprobante", password: "Cambiar contraseña", dateFormat: "Formato de fecha", aliasDetail: "Mi alias", recharge: "Recargas",
+  signIntro: "Activar Orbital Sign", signPassword: "Confirmá tu contraseña", signCode: "Código de activación", signBiometric: "Confirmá con biometría", signSuccess: "Orbital Sign activado",
 };
-const ANDROID = { welcome: "Bienvenida", home: "Inicio", send: "Enviar", transfer: "Transferir", pay: "Pagar", account: "Cuenta", history: "Historial", qr: "QR", profile: "Perfil", alias: "Transferir con alias", bank: "Transferir con datos", own: "Tus cuentas", giroWallet: "Giros", savedGiros: "Giros guardados", receipt: "Comprobante", personal: "Datos personales", aliasDetail: "Mi alias", help: "Ayuda y soporte", docs: "Documentación", password: "Cambiar contraseña", dateFormat: "Formato de fecha" };
+const ANDROID = { welcome: "Bienvenida", home: "Inicio", send: "Enviar", transfer: "Transferir", pay: "Pagar", account: "Cuenta", history: "Historial", qr: "QR", profile: "Perfil", alias: "Transferir con alias", bank: "Transferir con datos", own: "Tus cuentas", giroWallet: "Giros", savedGiros: "Giros guardados", receipt: "Comprobante", personal: "Datos personales", aliasDetail: "Mi alias", help: "Ayuda y soporte", docs: "Documentación", password: "Cambiar contraseña", dateFormat: "Formato de fecha", signIntro: "Activar Orbital Sign", signPassword: "Confirmá tu contraseña", signCode: "Código de activación", signBiometric: "Confirmá con biometría", signSuccess: "Orbital Sign activado" };
 
 const DEFAULT_FUNCTIONS = {
   ios: [
@@ -40,7 +41,7 @@ function readLocalSimulatorConfig() {
 
 const SCREEN_LABELS_EN = {
   welcome: "Welcome", home: "Home", send: "Send", transfer: "Transfer", pay: "Pay", account: "Account", history: "History", qr: "QR", profile: "Profile",
-  personal: "Personal details", alias: "By alias", bank: "With bank details", own: "Your accounts", saved: "Saved transfers", savedGiros: "Saved transfers", giroWallet: "Wallet transfers", help: "Help & support", docs: "Documents", receipt: "Receipt", password: "Change password", dateFormat: "Date format", aliasDetail: "My alias", recharge: "Top up", changeAccount: "Change account", loginPassword: "Sign in",
+  personal: "Personal details", alias: "By alias", bank: "With bank details", own: "Your accounts", saved: "Saved transfers", savedGiros: "Saved transfers", giroWallet: "Wallet transfers", help: "Help & support", docs: "Documents", receipt: "Receipt", password: "Change password", dateFormat: "Date format", aliasDetail: "My alias", recharge: "Top up", changeAccount: "Change account", loginPassword: "Sign in", signIntro: "Activate Orbital Sign", signPassword: "Confirm your password", signCode: "Activation code", signBiometric: "Confirm with biometrics", signSuccess: "Orbital Sign activated",
 };
 
 const SCREEN_INFO_EN = {
@@ -69,6 +70,11 @@ const SCREEN_INFO_EN = {
   dateFormat: ["Date format", "Choose how dates appear in the app.", "DD/MM/YY · MM/DD/YY"],
   loginPassword: ["Sign in with password", "Enter your password to access your Orbital Wallet account.", "Password · Sign in"],
   changeAccount: ["Switch account", "Sign in with another account.", "Enter password"],
+  signIntro: ["Activate Orbital Sign", "Link this phone to authorize transfers and payments with Face ID, Touch ID, or your device biometrics.", "App updated · Email access · Biometrics configured"],
+  signPassword: ["Confirm your password", "For security, confirm the password you use to access Orbital Wallet.", "Enter password · Continue"],
+  signCode: ["Enter the activation code", "A six-digit code was sent to the email registered to your account.", "Enter code · Verify"],
+  signBiometric: ["Confirm with biometrics", "Approve this phone using Face ID, Touch ID, or your Android biometric prompt.", "Continue with biometrics"],
+  signSuccess: ["Orbital Sign activated", "This phone is now linked to your account for authorizing transfers and payments.", "Orbital Sign · Active"],
 };
 
 const EN_TEXT = {
@@ -148,6 +154,11 @@ const SCREEN_INFO = {
     password: ["Cambio de contraseña", "Validación de identidad con el documento enmascarado.", "Continuar"],
     dateFormat: ["Formato de fecha", "Preferencia para elegir cómo se presentan las fechas en la aplicación.", "DD/MM/AA · MM/DD/AA"],
     aliasDetail: ["Estado del alias", "Confirma que el alias está activo y presenta los datos protegidos.", "Consultar o eliminar alias"],
+    signIntro: ["Activá Orbital Sign", "Vinculá este teléfono para autorizar transferencias y pagos con Face ID, Touch ID o la biometría del dispositivo.", "App actualizada · Acceso al correo · Biometría configurada"],
+    signPassword: ["Confirmá tu contraseña", "Por seguridad, confirmá la contraseña con la que entrás a la app.", "Ingresar contraseña · Continuar"],
+    signCode: ["Escribí el código de activación", "Enviamos un código de 6 dígitos al correo registrado en tu cuenta.", "Ingresar código · Verificar"],
+    signBiometric: ["Confirmá con biometría", "Autorizá este teléfono con Face ID, Touch ID o la biometría de tu dispositivo.", "Continuar con biometría"],
+    signSuccess: ["¡Orbital Sign activado!", "Este teléfono ya está vinculado para autorizar tus transferencias y pagos.", "Orbital Sign · ACTIVO"],
   },
   android: {
     welcome: ["Acceso previo al inicio", "Pantalla de acceso con atajos a Enviar, Pagar, QR y Soporte. El saldo aparece recién después de entrar.", "Entrar · Cambiar de cuenta · Continuar"],
@@ -170,6 +181,11 @@ const SCREEN_INFO = {
     password: ["Cambio de contraseña", "Validación de identidad con la cédula protegida.", "Continuar"],
     dateFormat: ["Formato de fecha", "Preferencia para el formato de fechas dentro de la aplicación.", "DD/MM/AA · MM/DD/AA"],
     aliasDetail: ["Estado del alias", "Confirma el estado activo y presenta datos protegidos.", "Consultar o eliminar alias"],
+    signIntro: ["Activá Orbital Sign", "Vinculá este teléfono para autorizar transferencias y pagos con la biometría de tu dispositivo.", "App actualizada · Acceso al correo · Biometría configurada"],
+    signPassword: ["Confirmá tu contraseña", "Por seguridad, confirmá la contraseña con la que entrás a la app.", "Ingresar contraseña · Continuar"],
+    signCode: ["Escribí el código de activación", "Enviamos un código de 6 dígitos al correo registrado en tu cuenta.", "Ingresar código · Verificar"],
+    signBiometric: ["Confirmá con biometría", "Autorizá este teléfono con la biometría configurada en Android.", "Continuar con biometría"],
+    signSuccess: ["¡Orbital Sign activado!", "Este teléfono ya está vinculado para autorizar tus transferencias y pagos.", "Orbital Sign · ACTIVO"],
   },
 };
 
@@ -180,7 +196,7 @@ function SimNav({ screen, go }) {
   return <nav className="sim-bottom-nav">{tabs.map(([key, icon, label]) => <button key={key} className={(screen === key || (key === "history" && screen === "receipt")) ? "active" : ""} onClick={() => go(key)} type="button"><span>{icon}</span>{label}</button>)}</nav>;
 }
 
-function ProfileScreen({ os, go, onLogout }) {
+function ProfileScreen({ os, go, onLogout, signActivated }) {
   const ios = os === "ios";
   return <div className="sim-profile-screen">
     <h2>Hola, Prueba!</h2><small>Perfil</small>
@@ -191,6 +207,7 @@ function ProfileScreen({ os, go, onLogout }) {
     <small className="sim-group-label">Seguridad</small><div className="sim-list-card">
       <button onClick={() => go("password")}><Icon>♧</Icon><span>Cambiar contraseña</span><b>›</b></button>
       <button><Icon>◉</Icon><span>Acceso biométrico</span><em className="sim-toggle on" /></button>
+      <button onClick={() => go("signIntro")}><Icon>♢</Icon><span>Orbital Sign<small>Autorizá transferencias y pagos</small></span><em className={`sim-sign-pill${signActivated ? " is-active" : ""}`}>{signActivated ? "ACTIVO" : "INACTIVO"}</em><b>›</b></button>
     </div>
     <small className="sim-group-label">Preferencias</small><div className="sim-list-card">
       <button><Icon>♧</Icon><span>Notificaciones<small>Pagos, movimientos, seguridad, promociones y mucho más.</small></span><em className="sim-toggle on" /></button>
@@ -266,11 +283,49 @@ function QRScreen({ go }) { return <Subpage title="QR" go={go}><div className="s
 
 function BalanceFooter() { return <div className="sim-balance-footer"><span>Saldo disponible</span><b>Gs. •••• ◉</b></div>; }
 
-function ScreenContent({ os, screen, go, language, onLanguageChange, functions, onFunctionAction, loggedIn, setLoggedIn, onLogout }) {
+function OrbitalSignFlow({ screen, os, go, language, signActivated, onActivate, code, onCodeChange }) {
+  const en = language === "en";
+  const biometric = os === "ios" ? (en ? "Face ID or Touch ID" : "Face ID o Touch ID") : (en ? "Android biometrics" : "Biometría de Android");
+  const title = {
+    signIntro: en ? "Activate Orbital Sign" : "Activá Orbital Sign",
+    signPassword: en ? "Confirm your password" : "Confirmá tu contraseña",
+    signCode: en ? "Activation code" : "Código de activación",
+    signBiometric: en ? "Confirm with biometrics" : "Confirmá con biometría",
+    signSuccess: en ? "Orbital Sign activated" : "¡Orbital Sign activado!",
+  }[screen];
+  const step = { signIntro: 2, signPassword: 3, signCode: 4, signBiometric: 5 }[screen];
+  return <div className="sim-sign-flow">
+    <div className="sim-subnav"><button type="button" onClick={() => go("__back")}>‹</button><span>Orbital Sign</span><i /></div>
+    <div className="sim-sign-content">
+      {step && <small className="sim-sign-progress">{en ? `STEP ${step} OF 6` : `PASO ${step} DE 6`}</small>}
+      <div className={`sim-sign-emblem${screen === "signSuccess" ? " is-success" : ""}`} aria-hidden="true">{screen === "signSuccess" ? "✓" : "♢"}</div>
+      <h2>{title}</h2>
+      {screen === "signIntro" && (signActivated ? <><p>{en ? "Orbital Sign is already active on this simulated phone." : "Orbital Sign ya está activo en este teléfono simulado."}</p><div className="sim-sign-status-card"><strong>✓ {en ? "This phone is linked" : "Este teléfono está vinculado"}</strong><span>{en ? "Transfers and payments can be authorized with biometrics." : "Podés autorizar transferencias y pagos con biometría."}</span></div></> : <>
+        <p>{en ? "Link your phone to authorize transfers and payments using its biometrics. Activation takes about a minute." : "Vinculá tu teléfono para autorizar transferencias y pagos usando su biometría. La activación lleva aproximadamente un minuto."}</p>
+        <small className="sim-sign-section-label">{en ? "BEFORE YOU START" : "ANTES DE EMPEZAR"}</small>
+        <div className="sim-sign-checks"><div><b>↻</b><span><strong>{en ? "Updated app" : "La app actualizada"}</strong><small>{en ? "Version 1.7.0 or later" : "Versión 1.7.0 o posterior"}</small></span></div><div><b>✉</b><span><strong>{en ? "Email access" : "Acceso a tu correo"}</strong><small>{en ? "A six-digit code will be sent" : "Te enviaremos un código de 6 dígitos"}</small></span></div><div><b>◉</b><span><strong>{en ? "Biometrics configured" : "Biometría configurada"}</strong><small>{biometric}</small></span></div></div>
+      </>)}
+      {screen === "signPassword" && <><p>{en ? "For security, enter the password you use to sign in to Orbital Wallet." : "Por seguridad, ingresá la contraseña con la que entrás a Orbital Wallet."}</p><label className="sim-field">{en ? "Password" : "Contraseña"}<input type="password" placeholder="••••••••••" /></label></>}
+      {screen === "signCode" && <><p>{en ? "Enter the six-digit code sent to the email registered to your account." : "Ingresá el código de 6 dígitos enviado al correo registrado en tu cuenta."}</p><div className="sim-sign-note">✉　{en ? "Code sent to p•••••@gmail.com" : "Enviamos el código a p•••••@gmail.com"}</div><label className="sim-field">{en ? "Activation code" : "Código de activación"}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => onCodeChange(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••••" /></label></>}
+      {screen === "signBiometric" && <><p>{en ? "Approve this phone with its configured biometrics to link it to your account." : "Confirmá este teléfono con su biometría configurada para vincularlo a tu cuenta."}</p><div className="sim-sign-prompt"><span aria-hidden="true">◉</span><strong>{biometric}</strong><small>{en ? "Simulated device confirmation" : "Confirmación simulada del dispositivo"}</small></div></>}
+      {screen === "signSuccess" && <><p>{en ? "From now on, authorize transfers and payments with biometrics on this phone." : "Desde ahora autorizás transferencias y pagos con biometría en este teléfono."}</p><div className="sim-sign-status-card"><strong>✓ {en ? "Orbital Sign · ACTIVE" : "Orbital Sign · ACTIVO"}</strong><span>{en ? "Your device is linked to your account." : "Tu dispositivo está vinculado a tu cuenta."}</span></div></>}
+    </div>
+    <div className="sim-sign-footer">
+      {screen === "signIntro" && <button type="button" onClick={() => go(signActivated ? "profile" : "signPassword")}>{signActivated ? (en ? "Done" : "Entendido") : (en ? "Activate" : "Activar")}</button>}
+      {screen === "signPassword" && <button type="button" onClick={() => go("signCode")}>{en ? "Continue" : "Continuar"}</button>}
+      {screen === "signCode" && <button type="button" disabled={code.length !== 6} onClick={() => go("signBiometric")}>{en ? "Verify" : "Verificar"}</button>}
+      {screen === "signBiometric" && <button type="button" onClick={() => { onActivate(); go("signSuccess"); }}>{en ? "Continue with biometrics" : "Continuar con biometría"}</button>}
+      {screen === "signSuccess" && <button type="button" onClick={() => go("profile")}>{en ? "Done" : "Entendido"}</button>}
+    </div>
+  </div>;
+}
+
+function ScreenContent({ os, screen, go, language, onLanguageChange, functions, onFunctionAction, loggedIn, setLoggedIn, onLogout, signActivated, onSignActivate, signCode, onSignCodeChange }) {
   if (screen === "home") return <WalletHome os={os} go={go} />;
   if (screen === "welcome") return os === "ios" ? <IOSWelcome go={go} language={language} onLanguageChange={onLanguageChange} functions={functions} onFunctionAction={onFunctionAction} loggedIn={loggedIn} setLoggedIn={setLoggedIn} /> : <AndroidWelcome go={go} language={language} onLanguageChange={onLanguageChange} functions={functions} onFunctionAction={onFunctionAction} loggedIn={loggedIn} setLoggedIn={setLoggedIn} />;
   if (screen === "loginPassword" || screen === "changeAccount") return <IOSPasswordLogin go={go} language={language} onLanguageChange={onLanguageChange} onLogin={() => setLoggedIn(true)} />;
-  if (screen === "profile") return <ProfileScreen os={os} go={go} onLogout={onLogout} />;
+  if (screen === "profile") return <ProfileScreen os={os} go={go} onLogout={onLogout} signActivated={signActivated} />;
+  if (screen.startsWith("sign")) return <OrbitalSignFlow screen={screen} os={os} go={go} language={language} signActivated={signActivated} onActivate={onSignActivate} code={signCode} onCodeChange={onSignCodeChange} />;
   if (screen === "personal") return <PersonalScreen go={go} />;
   if (screen === "transferAmount") return <TransferAmount go={go} />;
   if (screen === "transfer") return os === "ios" ? <TransfersIOS go={go} /> : <TransferAndroid go={go} />;
@@ -301,6 +356,8 @@ export default function OrbitalWalletSimulatorPage({ content, getBrandStyles, He
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [loggedIn, setLoggedIn] = useState(false);
   const [screenHistory, setScreenHistory] = useState([]);
+  const [signActivated, setSignActivated] = useState({ ios: false, android: false });
+  const [signCode, setSignCode] = useState("");
   const [functions, setFunctions] = useState(() => ({ ios: DEFAULT_FUNCTIONS.ios.map((item) => ({ ...item })), android: DEFAULT_FUNCTIONS.android.map((item) => ({ ...item })) }));
   const [showEditor, setShowEditor] = useState(false);
   const [newFunction, setNewFunction] = useState({ label: "", labelEn: "", icon: "✦", target: "pay" });
@@ -410,7 +467,7 @@ export default function OrbitalWalletSimulatorPage({ content, getBrandStyles, He
         <div className={`orbital-phone-frame is-${platform}`} aria-label={`Simulador Orbital Wallet ${platform}`}>
           <div className="sim-device-screen">
             <div className="sim-status-bar"><span>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false }).format(currentTime)}</span><span>{platform === "ios" ? "▂ ▴ ◉ 51" : "◉ ▰ 37"}</span></div>
-            <div className="sim-app-screen" lang={language}><div className="sim-content-scroll">{activeReference?.target === screen ? <div className="sim-reference-view"><button type="button" onClick={() => setActiveReference(null)}>{language === "es" ? "‹ Volver a la pantalla" : "‹ Back to screen"}</button><img src={activeReference.url} alt={language === "es" ? "Captura de referencia seleccionada" : "Selected reference screenshot"} /></div> : <ScreenContent os={platform} screen={screen} go={go} language={language} onLanguageChange={setLanguage} functions={functions[platform]} onFunctionAction={openFunction} loggedIn={loggedIn} setLoggedIn={setLoggedIn} onLogout={logout} />}</div>{screen !== "welcome" && screen !== "aliasDetail" && screen !== "transferAmount" && activeReference?.target !== screen && <SimNav screen={screen} go={go} />}<div className="sim-system-home" /></div>
+            <div className="sim-app-screen" lang={language}><div className="sim-content-scroll">{activeReference?.target === screen ? <div className="sim-reference-view"><button type="button" onClick={() => setActiveReference(null)}>{language === "es" ? "‹ Volver a la pantalla" : "‹ Back to screen"}</button><img src={activeReference.url} alt={language === "es" ? "Captura de referencia seleccionada" : "Selected reference screenshot"} /></div> : <ScreenContent os={platform} screen={screen} go={go} language={language} onLanguageChange={setLanguage} functions={functions[platform]} onFunctionAction={openFunction} loggedIn={loggedIn} setLoggedIn={setLoggedIn} onLogout={logout} signActivated={signActivated[platform]} onSignActivate={() => setSignActivated((current) => ({ ...current, [platform]: true }))} signCode={signCode} onSignCodeChange={setSignCode} />}</div>{screen !== "welcome" && screen !== "aliasDetail" && screen !== "transferAmount" && !screen.startsWith("sign") && activeReference?.target !== screen && <SimNav screen={screen} go={go} />}<div className="sim-system-home" /></div>
           </div>
         </div>
       </section>
