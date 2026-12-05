@@ -6,6 +6,7 @@ import { documentoAHtml } from "./documentContent";
 import { useSharedPolling } from "./useSharedPolling";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
+import QRCode from "qrcode";
 
 const loadCommunicationEditor = () => import("./CommunicationEditor.jsx");
 const loadPayGuidePage = () => import("./PayGuidePage.jsx");
@@ -60,9 +61,11 @@ const ADMIN_USERS_KEY = "orbital-wallet-admin-users";
 const ADMIN_SESSION_KEY = "orbital-wallet-admin-session";
 const ADMIN_SESSION_ROLE_KEY = "orbital-wallet-admin-session-role";
 const ADMIN_MUST_CHANGE_PASSWORD_KEY = "orbital-wallet-admin-must-change-password";
+const ADMIN_MUST_SET_EMAIL_KEY = "orbital-wallet-admin-must-set-email";
+const ADMIN_MUST_SET_TOTP_KEY = "orbital-wallet-admin-must-set-totp";
 const ADMIN_ACTIVITY_KEY = "orbital-wallet-admin-activity";
 const THEME_KEY = "orbital-wallet-theme";
-const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
+const SESSION_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 const DEFAULT_ADMIN_USERNAME = "admin";
 const ADMIN_ROLE = "administrador";
 const AGENT_ROLE = "agente";
@@ -348,9 +351,9 @@ function leerUsuariosAdmin() {
 function normalizarUsuariosAdmin(usuarios) {
   return usuarios.map((usuario) => ({
     ...usuario,
-    role: usuario.username?.toLowerCase() === "alvaro villalba" || usuario.username === DEFAULT_ADMIN_USERNAME
-      ? ADMIN_ROLE
-      : usuario.role || AGENT_ROLE,
+    // The server is authoritative for roles. A username-based client override
+    // can make the interface show admin controls for an agent account.
+    role: usuario.role || AGENT_ROLE,
   }));
 }
 
@@ -415,6 +418,8 @@ function leerSesionAdmin() {
   if (actividad && Date.now() - actividad >= SESSION_TIMEOUT_MS) {
     localStorage.removeItem(ADMIN_SESSION_KEY);
     localStorage.removeItem(ADMIN_ACTIVITY_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
     return "";
   }
 
@@ -436,7 +441,7 @@ function leerRolSesionAdmin() {
 
 function proyectosUsuario(username = leerSesionAdmin()) {
   const user = leerUsuariosAdmin().find((item) => item.username === username);
-  return Array.isArray(user?.projects) ? user.projects : ["wallet", "pay"];
+  return Array.isArray(user?.projects) ? user.projects : [];
 }
 
 function guardarSesion(usuario) {
@@ -449,6 +454,10 @@ function guardarSesion(usuario) {
   } else {
     localStorage.removeItem(ADMIN_MUST_CHANGE_PASSWORD_KEY);
   }
+  if (usuario.mustSetEmail) localStorage.setItem(ADMIN_MUST_SET_EMAIL_KEY, "true");
+  else localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+  if (usuario.totpEnabled) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
+  else localStorage.setItem(ADMIN_MUST_SET_TOTP_KEY, "true");
   marcarActividadSesion();
 }
 
@@ -659,6 +668,7 @@ function Header({ content, username = "" }) {
   const isWalletCategory = content.categories?.some((category) => category.target === currentRoute);
   const isPayRoute = currentPath === "/orbital-pay"
     || currentPath.startsWith("/orbital-pay/")
+    || currentPath === "/cuenta/seguridad"
     || currentPath === "/admin/pay"
     || currentPath.startsWith("/admin/pay/")
     || currentPath === "/admin/identidad-visual/pay"
@@ -693,6 +703,8 @@ function Header({ content, username = "" }) {
         if (!response.ok && !cancelled) {
           localStorage.removeItem(ADMIN_SESSION_KEY);
           localStorage.removeItem(ADMIN_SESSION_ROLE_KEY);
+          localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+          localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
           localStorage.removeItem(ADMIN_ACTIVITY_KEY);
           window.location.replace("/");
           return;
@@ -710,6 +722,10 @@ function Header({ content, username = "" }) {
           const users = leerUsuariosAdmin().filter((item) => item.username !== user.username);
           localStorage.setItem(ADMIN_USERS_KEY, JSON.stringify([...users, cachedSessionUser]));
           localStorage.setItem(ADMIN_SESSION_ROLE_KEY, user.role);
+          if (user.mustSetEmail) localStorage.setItem(ADMIN_MUST_SET_EMAIL_KEY, "true");
+          else localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+          if (user.totpEnabled) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
+          else localStorage.setItem(ADMIN_MUST_SET_TOTP_KEY, "true");
           if (roleChanged || projectsChanged) {
             const requiresPay = window.location.pathname.startsWith("/orbital-pay");
             const portalMatch = window.location.pathname.match(/^\/(?:admin\/)?portal\/([^/]+)/);
@@ -739,6 +755,8 @@ function Header({ content, username = "" }) {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     localStorage.removeItem(ADMIN_SESSION_KEY);
     localStorage.removeItem(ADMIN_SESSION_ROLE_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
     localStorage.removeItem(ADMIN_ACTIVITY_KEY);
     window.location.href = "/";
   };
@@ -750,6 +768,7 @@ function Header({ content, username = "" }) {
           <summary><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5" /></svg></span><span className="header-account-name">{activeUsername}</span><svg className="header-options-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></summary>
           <div className="header-options-menu">
             <div className="header-account-status"><span className="header-account-status-dot" />{isAdministrator ? "Cuenta administradora" : "Cuenta de agente"}</div>
+            <a className="header-option-link" href="/cuenta/seguridad"><span className="header-option-icon" aria-hidden="true">⚙</span><span>Seguridad de la cuenta</span></a>
             {isAdministrator && currentPath !== "/admin" && <a className="header-option-link" href="/admin"><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-5 8 5v12h-6v-7h-4v7z" /></svg></span><span>Panel de administración</span></a>}
             {isAdministrator && isAdminMode && <a className="header-option-link" href="/modulos"><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5" /><path d="M19 5v4m-2-2h4" /></svg></span><span>Pasar a modo agente</span></a>}
             {!isModuleSelector && <a className="header-option-link" href={moduleHref}><span className="header-option-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></span><span>Cambiar módulo</span></a>}
@@ -759,7 +778,7 @@ function Header({ content, username = "" }) {
         {isAgent && <AgentNotificationsPanel username={activeUsername} />}
       </div>
       <div className="hero-content">
-        <img src={activeLogo} alt={isWalletModule && !currentPath.includes("pay") ? "Orbital Wallet" : "Orbital Solutions"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
+        <img src={activeLogo} alt={isPayRoute ? "Orbital Pay" : isWalletModule && !currentPath.includes("pay") ? "Orbital Wallet" : "Orbital Solutions"} className={`logo-image${configuredLogo ? " logo-image-custom" : " logo-image-orbital"}${configuredLogo && theme === "light" ? " logo-image-theme-light" : ""}`} />
         <div>
           <p>{content.headerSubtitle}</p>
         </div>
@@ -957,19 +976,33 @@ function CategoryPage({ category, categoryContent, onConsultation, content }) {
   );
 }
 
-function CommunicationCard({ comunicado, onDelete }) {
+function communicationIdentity(comunicado) {
+  return comunicado.publishedAt || `${comunicado.date || ""}-${comunicado.time || ""}-${comunicado.message || ""}`;
+}
+
+function CommunicationCard({ comunicado, onDelete, onEdit, compact = false }) {
+  const safeMessage = DOMPurify.sanitize(comunicado.message || "");
+  const preview = compact
+    ? new DOMParser().parseFromString(safeMessage.replace(/<\/(?:p|div|li|h[1-6])>/gi, " "), "text/html").body.textContent.replace(/\s+/g, " ").trim()
+    : "";
   return (
-    <article className="communication-item">
+    <article className={`communication-item${compact ? " communication-item-compact" : ""}`}>
       <span>📢</span>
       <div className="communication-item-body">
-        <div className="communication-item-message" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(comunicado.message || "") }} />
+        {compact ? <>
+          <p className="communication-item-preview">{preview || "Comunicado sin texto."}</p>
+          <details className="communication-item-details"><summary>Leer comunicado</summary><div className="communication-item-message" dangerouslySetInnerHTML={{ __html: safeMessage }} /></details>
+        </> : <div className="communication-item-message" dangerouslySetInnerHTML={{ __html: safeMessage }} />}
         <small>{comunicado.date} - {comunicado.time}</small>
       </div>
-      {onDelete && (
+      {(onEdit || onDelete) && <div className="communication-item-actions">
+        {onEdit && <button className="communication-edit" type="button" onClick={onEdit}>Editar</button>}
+        {onDelete && (
         <button className="communication-delete" type="button" onClick={onDelete}>
           Eliminar
         </button>
-      )}
+        )}
+      </div>}
     </article>
   );
 }
@@ -998,6 +1031,7 @@ function CommunicationsPage({ comunicados, content, previousOnly = false, projec
               <CommunicationCard
                 comunicado={comunicado}
                 key={`${comunicado.date}-${comunicado.time}-${comunicado.message}`}
+                compact={previousOnly}
               />
             ))
           ) : (
@@ -1021,6 +1055,8 @@ function CommunicationsPage({ comunicados, content, previousOnly = false, projec
 function PublicLoginSection({ redirectTo = "/admin" }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpRequired, setOtpRequired] = useState(false);
   const [error, setError] = useState("");
 
   const authenticate = async (event) => {
@@ -1029,9 +1065,10 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ username: username.trim(), password, ...(otpRequired ? { otp } : {}) }),
       });
       const result = await response.json();
+      if (response.status === 401 && result.otpRequired) { setOtpRequired(true); setOtp(""); setError(""); return; }
       if (!response.ok) {
         setError(result.error || "No se pudo iniciar sesión.");
         return;
@@ -1044,22 +1081,42 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
         && redirectTo !== "/"
         ? redirectTo
         : "/modulos";
-      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : safeRedirect;
+      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : usuario.mustSetEmail ? "/configurar-correo" : !usuario.totpEnabled ? "/cuenta/seguridad" : safeRedirect;
     } catch {
       setError("No se pudo conectar con el servidor de acceso.");
     }
   };
 
+  if (otpRequired) {
+    return (
+      <section className="public-login-section public-otp-section">
+        <div className="section-heading">
+          <h2>Verificación en dos pasos</h2>
+          <p>Ingresá el código de 6 dígitos de Google Authenticator para continuar con la sesión de <strong>{username.trim()}</strong>.</p>
+        </div>
+        <form className="public-login-form" onSubmit={authenticate}>
+          <label>
+            Código de autenticación
+            <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => { setOtp(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }} autoFocus required />
+          </label>
+          {error && <p className="public-login-error" role="alert">{error}</p>}
+          <button type="submit">Verificar código</button>
+          <button type="button" className="public-otp-back" onClick={() => { setOtpRequired(false); setOtp(""); setError(""); }}>Volver al inicio de sesión</button>
+        </form>
+      </section>
+    );
+  }
+
   return (
     <section className="public-login-section">
       <div className="section-heading">
         <h2>Iniciar sesión</h2>
-        <p>Accedé a la información protegida con tu usuario y contraseña.</p>
+        <p>Accedé con tu usuario o correo asociado y contraseña.</p>
       </div>
       <form className="public-login-form" onSubmit={authenticate}>
         <label>
           Usuario
-          <input type="text" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} required />
+          <input type="text" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} autoComplete="username" placeholder="Usuario o correo asociado" required />
         </label>
         <label>
           Contraseña
@@ -1094,12 +1151,9 @@ function ModulePicker({ content, isAdmin = false }) {
     } catch (error) { setPortalError(error.message || "No se pudo crear el portal."); }
     finally { setSavingPortal(false); }
   };
-  const isAdministrator = leerRolSesionAdmin() === ADMIN_ROLE;
-  const projects = isAdmin
-    ? ["wallet", "pay"]
-    : isAdministrator
-      ? ["wallet", "pay", ...customPortals.map((portal) => portal.id)]
-      : proyectosUsuario();
+  // /modulos is the admin's agent-facing mode. Use the same project grants as
+  // an agent there; /admin remains the separate administration surface.
+  const projects = isAdmin ? ["wallet", "pay"] : proyectosUsuario();
   const walletHref = isAdmin ? "/admin/wallet" : "/";
   const payHref = isAdmin ? "/admin/pay" : "/orbital-pay";
   return <div className={`app${isAdmin ? " admin-home-module-picker" : ""}`} data-theme="dark" style={getBrandStyles(content)}>
@@ -1315,6 +1369,169 @@ function OrbitalPayPage({ content, comunicados = [] }) {
   </div>;
 }
 
+function AccountSecurityPage({ content, username }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [setup, setSetup] = useState(null);
+  const [qrImage, setQrImage] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(0);
+  const setupSeconds = setup ? Math.max(0, Math.ceil((setup.expiresAt - now) / 1000)) : 0;
+  const setupExpired = Boolean(setup && setupSeconds === 0);
+  const otpSeconds = 30 - (Math.floor(now / 1000) % 30);
+  const provisioningUri = setup?.provisioningUri;
+
+  useEffect(() => {
+    fetch("/api/auth/session").then((r) => r.json()).then((data) => {
+      setEmail(data.user?.email || "");
+      setEnabled(Boolean(data.user?.totpEnabled));
+      if (!data.user?.totpEnabled && !data.user?.mustSetEmail) startSetup();
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!setup || setupExpired) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [setup, setupExpired]);
+  useEffect(() => {
+    if (!provisioningUri) return undefined;
+    let cancelled = false;
+    QRCode.toDataURL(provisioningUri, { errorCorrectionLevel: "M", margin: 2, width: 256 })
+      .then((url) => { if (!cancelled) setQrImage(url); })
+      .catch(() => { if (!cancelled) setNotice("No se pudo generar el código QR."); });
+    return () => { cancelled = true; };
+  }, [provisioningUri]);
+
+  const saveEmail = async (event) => {
+    event.preventDefault(); setBusy(true); setNotice("");
+    try {
+      const response = await fetch("/api/auth/profile-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, ...(enabled ? { code } : {}) }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setEmail(result.email); setPassword(""); if (enabled) setCode(""); setNotice("Correo asociado a esta cuenta.");
+    } catch (error) { setNotice(error.message || "No se pudo guardar el correo."); }
+    finally { setBusy(false); }
+  };
+  const finishFactorChange = () => {
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+    localStorage.removeItem(ADMIN_SESSION_ROLE_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
+    localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
+    localStorage.removeItem(ADMIN_ACTIVITY_KEY);
+    window.location.assign("/");
+  };
+  const startSetup = async () => {
+    setNotice("");
+    try {
+      const response = await fetch("/api/auth/totp/setup");
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setNow(Date.now()); setCode(""); setSetup(result); setQrImage("");
+    } catch (error) { setNotice(error.message || "No se pudo iniciar la configuración."); }
+  };
+  const enableTotp = async (event) => {
+    event.preventDefault(); setBusy(true); setNotice("");
+    try {
+      const response = await fetch("/api/auth/totp/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      finishFactorChange();
+    } catch (error) { setNotice(error.message || "No se pudo activar OTP."); }
+    finally { setBusy(false); }
+  };
+  const disableTotp = async (event) => {
+    event.preventDefault(); setBusy(true); setNotice("");
+    try {
+      const response = await fetch("/api/auth/totp/disable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, code }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      finishFactorChange();
+    } catch (error) { setNotice(error.message || "No se pudo desactivar OTP."); }
+    finally { setBusy(false); }
+  };
+
+  return <div className="app" style={getBrandStyles(content)}>
+    <Header content={content} />
+    <main className="admin-page"><NavigationLinks backHref="/modulos" />
+      <section className="admin-form admin-content-form account-security-page">
+        <h1>Seguridad de la cuenta</h1>
+        <p>Cuenta activa: <strong>{username}</strong>. El correo y el segundo factor quedan vinculados a esta cuenta; los nombres históricos en los casos se mantienen.</p>
+        <div className="account-security-grid">
+          <section className="account-security-card account-email-card">
+            <h2>Correo asociado</h2>
+            <p>El correo se utiliza como identificador para tus próximos inicios de sesión.</p>
+            <form className="visual-content-editor" onSubmit={saveEmail}>
+              <label>Correo electrónico<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
+              <label>Contraseña actual para confirmar<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></label>
+              {enabled && <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>}
+              <button type="submit" disabled={busy}>Guardar correo</button>
+            </form>
+          </section>
+          <section className="account-security-card account-totp-card">
+            <h2>Verificación en dos pasos</h2>
+            {enabled ? <form className="visual-content-editor" onSubmit={disableTotp}>
+              <p>Google Authenticator está activado para esta cuenta.</p>
+              <label>Código actual<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
+              <label>Contraseña actual<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></label>
+              <button type="submit" disabled={busy}>Desactivar</button>
+            </form> : setup && !setupExpired ? <form className="visual-content-editor" onSubmit={enableTotp}>
+              <p>Escaneá este QR con Google Authenticator. La imagen queda fija durante la configuración y vence en 10 minutos.</p>
+              <div className="account-totp-qr">{qrImage ? <img src={qrImage} alt="Código QR para vincular Google Authenticator" /> : <span>Generando QR…</span>}</div>
+              <p className="account-totp-countdown">Esta configuración vence en {Math.floor(setupSeconds / 60)}:{String(setupSeconds % 60).padStart(2, "0")}. El código OTP de la app se renueva en {otpSeconds} s.</p>
+              <details><summary>Ingresar la clave manualmente</summary><code>{setup.secret}</code></details>
+              <label>Código de 6 dígitos de la app<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
+              <button type="submit" disabled={busy || setupSeconds === 0}>Confirmar y activar</button>
+            </form> : setup ? <div className="account-totp-expired"><p>La configuración venció. Generá un QR nuevo para continuar.</p><button type="button" onClick={startSetup}>Generar QR nuevo</button></div> : <div className="account-totp-expired"><p>Preparando la configuración de Google Authenticator…</p><button type="button" onClick={startSetup}>Configurar Google Authenticator</button></div>}
+          </section>
+        </div>
+        {notice && <p role="status">{notice}</p>}
+      </section>
+    </main>
+  </div>;
+}
+
+function SetAccountEmailPage({ content, username }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((response) => response.json())
+      .then((result) => {
+        setEmail(result.user?.email || "");
+        setNeedsOtp(Boolean(result.user?.totpEnabled));
+      })
+      .catch(() => {});
+  }, []);
+  const saveEmail = async (event) => {
+    event.preventDefault(); setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/auth/profile-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, ...(needsOtp ? { code } : {}) }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      guardarSesion(result.user);
+      window.location.assign(result.user?.mustSetEmail ? "/configurar-correo" : result.user?.totpEnabled ? "/modulos" : "/cuenta/seguridad");
+    } catch (saveError) { setError(saveError.message || "No se pudo guardar el correo."); setSaving(false); }
+  };
+  return <div className="app" style={getBrandStyles(content)}><Header content={content} /><main className="access-page"><section className="public-login-section">
+    <div className="section-heading"><h2>Asociá tu correo</h2><p>Esta cuenta usará este correo en los próximos inicios de sesión. Ingresá tu contraseña para confirmar.</p></div>
+    <form className="public-login-form" onSubmit={saveEmail}>
+      <label>Cuenta<input type="text" value={username} readOnly /></label>
+      <label>Correo electrónico<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
+      <label>Contraseña actual<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
+      {needsOtp && <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>}
+      {error && <p className="public-login-error" role="alert">{error}</p>}
+      <button type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar correo"}</button>
+    </form>
+  </section></main></div>;
+}
+
 function PasswordChangePage({ content, username }) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1386,6 +1603,8 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [authenticated, setAuthenticated] = useState(() => Boolean(leerSesionAdmin()) && leerRolSesionAdmin() === ADMIN_ROLE);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpRequired, setOtpRequired] = useState(false);
   const [resetUsername, setResetUsername] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [savingPasswordReset, setSavingPasswordReset] = useState(false);
@@ -1407,6 +1626,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [authError, setAuthError] = useState("");
   const [message, setMessage] = useState("");
   const [communicationEditorKey, setCommunicationEditorKey] = useState(0);
+  const [editingCommunicationId, setEditingCommunicationId] = useState("");
     const [contentDraft, setContentDraft] = useState(content);
     const [importingDocuments, setImportingDocuments] = useState(false);
   const [activeContentView, setActiveContentView] = useState("home");
@@ -1514,9 +1734,10 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ username: username.trim(), password, ...(otpRequired ? { otp } : {}) }),
       });
       const result = await response.json();
+      if (response.status === 401 && result.otpRequired) { setOtpRequired(true); setAuthError(result.error); return; }
       if (!response.ok) {
         setAuthError(result.error || "Usuario o contraseña incorrectos.");
         return;
@@ -1526,6 +1747,14 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       setPassword("");
       if (usuario.mustChangePassword) {
         window.location.assign("/cambiar-password");
+        return;
+      }
+      if (usuario.mustSetEmail) {
+        window.location.assign("/configurar-correo");
+        return;
+      }
+      if (!usuario.totpEnabled) {
+        window.location.assign("/cuenta/seguridad");
         return;
       }
       if (usuario.role !== ADMIN_ROLE) {
@@ -1557,14 +1786,14 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       return;
     }
 
-    const usuariosActualizados = [...usuarios, { username: nombre, password: clave, role: generatedRole, projects: generatedRole === AGENT_ROLE ? generatedProjects : ["wallet", "pay"], mustChangePassword: true }];
+    const usuariosActualizados = [...usuarios, { username: nombre, password: clave, role: generatedRole, projects: generatedRole === AGENT_ROLE ? generatedProjects : ["wallet", "pay"], mustChangePassword: true, mustSetEmail: true }];
     try {
       const savedUsers = await guardarUsuariosAdmin(usuariosActualizados);
       setAdminUsers(savedUsers);
       setGeneratedUsername("");
       setGeneratedRole(AGENT_ROLE);
       setGeneratedProjects(["wallet", "pay"]);
-      window.alert(`Usuario creado: ${nombre}\nContraseña generada: ${clave}\nDeberá cambiarla en su primer inicio de sesión.`);
+      window.alert(`Usuario creado: ${nombre}\nContraseña generada: ${clave}\nEn el primer acceso deberá cambiar la contraseña, asociar su correo y configurar Google Authenticator.`);
     } catch {
       window.alert("No se pudieron guardar los usuarios en el servidor compartido.");
     }
@@ -1731,6 +1960,41 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     onSave(comunicados.filter((_, comunicadoIndex) => comunicadoIndex !== index));
   };
 
+  const startEditingLatestCommunication = (comunicado) => {
+    setEditingCommunicationId(communicationIdentity(comunicado));
+    setMessage(comunicado.message || "");
+    setCommunicationEditorKey((key) => key + 1);
+  };
+
+  const cancelEditingCommunication = () => {
+    setEditingCommunicationId("");
+    setMessage("");
+    setCommunicationEditorKey((key) => key + 1);
+  };
+
+  const saveEditedLatestCommunication = (event) => {
+    event.preventDefault();
+    const index = comunicados.findIndex((item) => communicationIdentity(item) === editingCommunicationId);
+    if (index < 0) {
+      window.alert("El comunicado ya no está disponible. Actualizá el historial e intentá de nuevo.");
+      cancelEditingCommunication();
+      return;
+    }
+    if (index !== 0) {
+      window.alert("Se publicó otro comunicado. Solo se puede editar el más reciente.");
+      cancelEditingCommunication();
+      return;
+    }
+    const safeMessage = DOMPurify.sanitize(message);
+    const plainMessage = new DOMParser().parseFromString(safeMessage, "text/html").body.textContent || "";
+    if (!plainMessage.trim()) return;
+    const updated = comunicados.map((item, comunicadoIndex) => comunicadoIndex === 0
+      ? { ...item, message: safeMessage, editedAt: new Date().toISOString() }
+      : item);
+    onSave(updated);
+    cancelEditingCommunication();
+  };
+
   const saveContent = async (event) => {
     event.preventDefault();
     try {
@@ -1871,12 +2135,13 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             <p>Acceso exclusivo para el administrador.</p>
             <label>
               Usuario
-              <input type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoFocus required />
+              <input type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoFocus autoComplete="username" placeholder="Usuario o correo asociado" required />
             </label>
             <label>
               Contraseña
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
             </label>
+            {otpRequired && <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>}
             {authError && <p className="public-login-error" role="alert">{authError}</p>}
             <button type="submit">Ingresar</button>
           </form>
@@ -1949,7 +2214,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
           <form onSubmit={publish}>
             <div className="communication-editor-field">
               <span>Mensaje</span>
-              <CommunicationEditor key={communicationEditorKey} onChange={setMessage} />
+              <CommunicationEditor key={communicationEditorKey} initialContent="<p></p>" onChange={setMessage} />
             </div>
             <p className="communication-timestamp-note">La fecha y hora exactas de Paraguay se registran automáticamente al publicar.</p>
             <button type="submit">Publicar comunicado</button>
@@ -1967,11 +2232,20 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
           <h2>Historial local</h2>
           <div className="communications-list">
             {comunicados.map((comunicado, index) => (
-              <CommunicationCard
-                comunicado={comunicado}
-                key={`${comunicado.date}-${comunicado.time}-${comunicado.message}`}
-                onDelete={() => deleteCommunication(index)}
-              />
+              editingCommunicationId === communicationIdentity(comunicado) ? (
+                <form className="communication-edit-form" key={`editing-${communicationIdentity(comunicado)}`} onSubmit={saveEditedLatestCommunication}>
+                  <div className="communication-editor-field"><span>Editar último comunicado</span><CommunicationEditor key={`${communicationEditorKey}-${communicationIdentity(comunicado)}`} initialContent={comunicado.message || "<p></p>"} onChange={setMessage} /></div>
+                  <p className="communication-timestamp-note">La fecha de publicación original se conserva.</p>
+                  <div className="communication-edit-actions"><button type="submit">Guardar cambios</button><button className="communication-edit-cancel" type="button" onClick={cancelEditingCommunication}>Cancelar</button></div>
+                </form>
+              ) : (
+                <CommunicationCard
+                  comunicado={comunicado}
+                  key={communicationIdentity(comunicado)}
+                  onEdit={index === 0 ? () => startEditingLatestCommunication(comunicado) : undefined}
+                  onDelete={() => deleteCommunication(index)}
+                />
+              )
             ))}
           </div>
         </section>}
@@ -2038,6 +2312,12 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                         ? `Bloqueo temporal hasta ${formatSessionTimestamp(usuario.lockedUntil)} · reincidencia ${usuario.lockoutLevel}/2`
                         : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos · próximo bloqueo: ${usuario.lockoutLevel === 0 ? "5 min" : usuario.lockoutLevel === 1 ? "10 min" : "permanente"}`}
                   </small>
+                  <div className="admin-user-security-details">
+                    <span className="admin-user-email"><strong>Correo:</strong> {usuario.email || "Pendiente de configurar"}</span>
+                    <span className={`admin-user-factor-status ${usuario.totpEnabled ? "is-enabled" : "is-disabled"}`}>
+                      <span aria-hidden="true" /> 2FA {usuario.totpEnabled ? "activado" : "no configurado"}
+                    </span>
+                  </div>
                   {(() => { const latestSession = sessionHistory.find((entry) => entry.username === usuario.username); return latestSession && <small className="admin-user-session-summary">Último ingreso: {formatSessionTimestamp(latestSession.loginAt)} · Última salida: {formatSessionTimestamp(latestSession.logoutAt)}</small>; })()}
                   {usuario.role === AGENT_ROLE && <fieldset className="admin-user-projects">
                     <legend>Módulos habilitados</legend>
@@ -2454,6 +2734,8 @@ function AppContent() {
   )).join("|") + `:${content.faqContent?.length || 0}`;
   const usuarioSesion = leerSesionAdmin();
   const cambioPasswordPendiente = localStorage.getItem(ADMIN_MUST_CHANGE_PASSWORD_KEY) === "true";
+  const emailPendiente = localStorage.getItem(ADMIN_MUST_SET_EMAIL_KEY) === "true";
+  const totpPendiente = localStorage.getItem(ADMIN_MUST_SET_TOTP_KEY) === "true";
 
   useEffect(() => {
     const prefetchFromLink = (event) => {
@@ -2630,8 +2912,18 @@ function AppContent() {
     return <PasswordChangePage content={content} username={usuarioSesion} />;
   }
 
-  if (usuarioSesion && cambioPasswordPendiente) {
-    return <AdminAccessRedirect target="/cambiar-password" />;
+  if (usuarioSesion && cambioPasswordPendiente) return <AdminAccessRedirect target="/cambiar-password" />;
+  if (usuarioSesion && emailPendiente && ruta !== "configurar-correo") return <AdminAccessRedirect target="/configurar-correo" />;
+  if (usuarioSesion && !emailPendiente && totpPendiente && ruta !== "cuenta/seguridad") return <AdminAccessRedirect target="/cuenta/seguridad" />;
+
+  if (ruta === "configurar-correo") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
+    return <SetAccountEmailPage content={content} username={usuarioSesion} />;
+  }
+
+  if (ruta === "cuenta/seguridad") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
+    return <AccountSecurityPage content={content} username={usuarioSesion} />;
   }
 
   // The initial configuration contains fallback categories and empty documents.
@@ -2827,7 +3119,7 @@ function AppContent() {
     );
   }
 
-  if (leerRolSesionAdmin() !== ADMIN_ROLE && ruta !== "modulos") {
+  if (leerRolSesionAdmin() !== ADMIN_ROLE && ruta !== "modulos" && ruta !== "cuenta/seguridad") {
     const allowedProjects = proyectosUsuario();
     const isPayRoute = ruta === "orbital-pay" || ruta.startsWith("orbital-pay/");
     if (isPayRoute && !allowedProjects.includes("pay")) return <AdminAccessRedirect target="/modulos" />;

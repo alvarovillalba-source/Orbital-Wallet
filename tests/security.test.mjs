@@ -4,12 +4,39 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createHash, scryptSync } from 'node:crypto'
+import { createCipheriv, createHash, createHmac, randomBytes, scryptSync } from 'node:crypto'
+import { JSDOM } from 'jsdom'
 import { createServer, preview } from 'vite'
 import { sanitizeDocument, isPublicAddress, validateImportUrl, createPublicLookup, readLimitedText } from '../server/security.js'
 import { createClientIpResolver } from '../server/client-ip.js'
+import { installAdminMutationConfirmation } from '../src/adminMutationConfirmation.js'
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+const fixtureTotpSecret = 'JBSWY3DPEHPK3PXP'
+const fixtureTotpKey = Buffer.alloc(32, 0x42)
+
+function encryptFixtureTotpSecret(secret) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', fixtureTotpKey, iv)
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+  return [iv.toString('hex'), cipher.getAuthTag().toString('hex'), encrypted.toString('hex')].join(':')
+}
+
+function fixtureTotpCode(secret, timestamp = Date.now()) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = 0, value = 0
+  const bytes = []
+  for (const char of secret) {
+    value = (value << 5) | alphabet.indexOf(char)
+    bits += 5
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8 }
+  }
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(timestamp / 30000)))
+  const digest = createHmac('sha1', Buffer.from(bytes)).update(counter).digest()
+  const offset = digest[digest.length - 1] & 15
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
 
 test('login addresses are separated by client only behind the configured proxy', async () => {
   const resolve = createClientIpResolver('proxy', async (host, options) => {
@@ -53,6 +80,33 @@ test('download size limit applies even without Content-Length', async () => {
   await assert.rejects(readLimitedText(new Response('123456'), 5))
 })
 
+test('required admin password change uses the self-service endpoint without a second admin prompt', async () => {
+  const dom = new JSDOM('', { url: 'https://orbital.example.test/' })
+  const originalWindow = globalThis.window
+  const originalLocalStorage = globalThis.localStorage
+  let requestHeaders
+  dom.window.localStorage.setItem('orbital-wallet-admin-session-role', 'administrador')
+  dom.window.fetch = async (_input, init) => {
+    requestHeaders = new Headers(init.headers)
+    return new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+  globalThis.window = dom.window
+  globalThis.localStorage = dom.window.localStorage
+  try {
+    const uninstall = installAdminMutationConfirmation()
+    const response = await dom.window.fetch('/api/auth/change-password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'First-login-password-123' }),
+    })
+    uninstall()
+    assert.equal(response.status, 200)
+    assert.equal(requestHeaders.has('X-Admin-Password'), false)
+  } finally {
+    globalThis.window = originalWindow
+    globalThis.localStorage = originalLocalStorage
+    dom.window.close()
+  }
+})
+
 test('API and static protections work in development and production preview', async (t) => {
   const originalCwd = process.cwd()
   for (const mode of ['development', 'preview']) {
@@ -61,13 +115,16 @@ test('API and static protections work in development and production preview', as
       const write = (name, value) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)) }
       const password = 'Security-fixture-password-123'
       const passwordHash = 'test-salt:' + scryptSync(password, 'test-salt', 64).toString('hex')
+      const onboarded = (user) => ({ ...user, email: `${user.username.toLowerCase().replace(/\s/g, '.') }@example.test`, totpSecret: encryptFixtureTotpSecret(fixtureTotpSecret) })
       write('data/usuarios.json', [
-        { username: 'admin', role: 'administrador', projects: ['wallet', 'pay'], passwordHash },
-        { username: 'admin-lock', role: 'administrador', projects: ['wallet', 'pay'], passwordHash },
-        { username: 'agent', role: 'agente', projects: ['wallet'], mustChangePassword: true, passwordHash },
-        { username: 'agent-lock', role: 'agente', projects: ['wallet'], passwordHash },
-        { username: 'pay-only', role: 'agente', projects: ['pay'], passwordHash },
-        { username: 'sira-agent', role: 'agente', projects: ['wallet'], passwordHash },
+        onboarded({ username: 'admin', role: 'administrador', projects: ['wallet', 'pay'], passwordHash }),
+        onboarded({ username: 'admin-lock', role: 'administrador', projects: ['wallet', 'pay'], passwordHash }),
+        onboarded({ username: 'agent', role: 'agente', projects: ['wallet'], mustChangePassword: true, passwordHash }),
+        onboarded({ username: 'agent-lock', role: 'agente', projects: ['wallet'], passwordHash }),
+        onboarded({ username: 'unassigned-agent', role: 'agente', projects: [], passwordHash }),
+        onboarded({ username: 'pay-only', role: 'agente', projects: ['pay'], passwordHash }),
+        onboarded({ username: 'sira-agent', role: 'agente', projects: ['wallet'], passwordHash }),
+        { username: 'pending-agent', role: 'agente', projects: ['pay'], passwordHash },
       ])
       write('data/modulos.json', [{ id: 'sira-pay', name: 'SiraPay', description: 'SiraPay' }])
       write('data/portales.json', [])
@@ -79,12 +136,15 @@ test('API and static protections work in development and production preview', as
       const studioScript = 'document.documentElement.dataset.studio = "ready";'
       write('dist/index.html', `<html><body>Fixture<script>${shellScript}</script></body></html>`)
       write('dist/orbital-studio.html', `<html><body>Studio<script>${studioScript}</script></body></html>`)
+      write('public/orbital-studio.html', `<html><body>Studio<script>${studioScript}</script></body></html>`)
       write('dist/document-assets/old.html', '<script>unsafe-build-copy</script>')
       const capture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jO1sAAAAASUVORK5CYII=', 'base64')
       const captureName = '123456789abcdef012345678.png'
       const captureUrl = '/api/pay/caso-imagen?file=' + captureName
       write('data/pay-casos-imagenes/' + captureName, capture)
       let server
+      const previousTotpKey = process.env.ORBITAL_TOTP_ENCRYPTION_KEY
+      process.env.ORBITAL_TOTP_ENCRYPTION_KEY = fixtureTotpKey.toString('hex')
       process.chdir(dir)
       try {
         const options = { root: dir, configFile: path.join(repo, 'vite.config.js'), logLevel: 'silent', server: { host: '127.0.0.1', port: 0, watch: null }, preview: { host: '127.0.0.1', port: 0 } }
@@ -94,24 +154,34 @@ test('API and static protections work in development and production preview', as
         async function call(url, { cookie, body, method = body ? 'POST' : 'GET', headers = {} } = {}) {
           return fetch(base + url, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined })
         }
-        async function login(username) { const response = await call('/api/auth/login', { body: { username, password } }); assert.equal(response.status, 200); assert.equal((await response.json()).user.sessionToken, undefined); return response.headers.get('set-cookie').split(';')[0] }
+        async function login(username) { const response = await call('/api/auth/login', { body: { username, password, otp: fixtureTotpCode(fixtureTotpSecret) } }); assert.equal(response.status, 200); assert.equal((await response.json()).user.sessionToken, undefined); return response.headers.get('set-cookie').split(';')[0] }
         if (mode === 'preview') {
           const hash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'"
           const home = (await call('/')).headers.get('content-security-policy')
           const admin = (await call('/admin/studio')).headers.get('content-security-policy')
-          const studio = (await call('/orbital-studio.html')).headers.get('content-security-policy')
           assert.ok(home.includes(hash(shellScript)))
           assert.equal(admin, home)
-          assert.ok(studio.includes(hash(studioScript)))
-          assert.match(studio, /script-src[^;]*https:\/\/cdn\.jsdelivr\.net/)
-          for (const policy of [home, studio]) {
-            assert.match(policy, /script-src-attr 'none'/)
-            assert.doesNotMatch(policy, /script-src [^;]*'unsafe-inline'/)
-          }
+          assert.match(home, /script-src-attr 'none'/)
+          assert.doesNotMatch(home, /script-src [^;]*'unsafe-inline'/)
         }
         for (const url of ['/data/usuarios.json', '/@fs/' + path.join(dir, 'data/usuarios.json'), '/public/document-assets/old.html', '/dist/document-assets/old.html']) assert.equal((await call(url)).status, 404, url)
         for (const url of ['/api/config', '/api/comunicados', '/document-assets/old.html']) assert.equal((await call(url)).status, 401, url)
+        const anonymousStudio = await fetch(base + '/orbital-studio.html', { redirect: 'manual' })
+        assert.equal(anonymousStudio.status, 302)
+        assert.equal(anonymousStudio.headers.get('location'), '/admin')
         const adminCookie = await login('admin')
+        const adminStudio = await call('/orbital-studio.html', { cookie: adminCookie })
+        assert.equal(adminStudio.status, 200)
+        assert.match(await adminStudio.text(), /Studio/)
+        assert.equal(adminStudio.headers.get('cache-control'), 'private, no-store')
+        if (mode === 'preview') {
+          const hash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'"
+          const studio = adminStudio.headers.get('content-security-policy')
+          assert.ok(studio.includes(hash(studioScript)))
+          assert.match(studio, /script-src[^;]*https:\/\/cdn\.jsdelivr\.net/)
+          assert.match(studio, /script-src-attr 'none'/)
+          assert.doesNotMatch(studio, /script-src [^;]*'unsafe-inline'/)
+        }
         assert.equal((await call('/api/auth/change-password', { cookie: adminCookie, body: { password: 'Unverified-admin-password-123' } })).status, 401)
         const addedModule = await call('/api/modulos', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: [
           { id: 'sira-pay', name: 'SiraPay', description: 'SiraPay' },
@@ -123,10 +193,37 @@ test('API and static protections work in development and production preview', as
           { username: 'admin-lock', role: 'administrador', projects: ['wallet', 'pay'] },
           { username: 'agent', role: 'agente', projects: ['wallet'] },
           { username: 'agent-lock', role: 'agente', projects: ['wallet'] },
+          { username: 'unassigned-agent', role: 'agente', projects: [] },
           { username: 'pay-only', role: 'agente', projects: ['pay'] },
           { username: 'sira-agent', role: 'agente', projects: ['sira-pay', 'portal-nuevo'] },
+          { username: 'pending-agent', role: 'agente', projects: ['pay'] },
         ] })
         assert.equal(savedPermissions.status, 200)
+        const pendingLogin = await call('/api/auth/login', { body: { username: 'pending-agent', password } })
+        assert.equal(pendingLogin.status, 200)
+        const pendingUser = (await pendingLogin.json()).user
+        assert.equal(pendingUser.mustSetEmail, true)
+        assert.equal(pendingUser.totpEnabled, false)
+        const pendingCookie = pendingLogin.headers.get('set-cookie').split(';')[0]
+        assert.equal((await call('/api/modulos', { cookie: pendingCookie })).status, 403)
+        const unassignedCookie = await login('unassigned-agent')
+        assert.deepEqual(await (await call('/api/modulos', { cookie: unassignedCookie })).json(), [])
+        const unassignedConfig = await call('/api/config', { cookie: unassignedCookie })
+        assert.equal(unassignedConfig.status, 200)
+        const filteredConfig = await unassignedConfig.json()
+        assert.deepEqual(filteredConfig.categories, [])
+        assert.deepEqual(filteredConfig.processes, [])
+        const associatedEmail = await call('/api/auth/profile-email', { cookie: pendingCookie, body: { email: 'pending@example.test', password } })
+        assert.equal(associatedEmail.status, 200)
+        assert.equal((await associatedEmail.json()).user.mustSetEmail, false)
+        assert.equal((await call('/api/modulos', { cookie: pendingCookie })).status, 403)
+        const setupResponse = await call('/api/auth/totp/setup', { cookie: pendingCookie })
+        assert.equal(setupResponse.status, 200)
+        const setup = await setupResponse.json()
+        const activatedTotp = await call('/api/auth/totp/setup', { cookie: pendingCookie, body: { code: fixtureTotpCode(setup.secret) } })
+        assert.equal(activatedTotp.status, 200)
+        assert.equal((await activatedTotp.json()).enabled, true)
+        assert.equal((await call('/api/auth/session', { cookie: pendingCookie })).status, 401)
         const siraCookie = await login('sira-agent')
         assert.deepEqual((await (await call('/api/modulos', { cookie: siraCookie })).json()).map((module) => module.id), ['sira-pay', 'portal-nuevo'])
         const savedPortals = await call('/api/portales', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: [
@@ -147,6 +244,7 @@ test('API and static protections work in development and production preview', as
         })
         assert.equal((await imageUpload()).status, 403)
         const agentCookie = await login('agent')
+        assert.equal((await call('/orbital-studio.html', { cookie: agentCookie })).status, 403)
         assert.equal((await imageUpload(agentCookie)).status, 403)
         assert.equal((await call('/document-assets/old.html', { cookie: agentCookie })).status, 403)
         assert.equal((await call('/document-assets/old.html', { cookie: agentCookie, method: 'HEAD' })).status, 403)
@@ -206,7 +304,7 @@ test('API and static protections work in development and production preview', as
         await loginFailures('admin-lock', 3, 'permanente')
         const restoredAdmin = await call('/api/admin/users/unlock', { cookie: adminCookie, headers: { 'x-admin-password': password }, body: { username: 'admin-lock' } })
         assert.equal(restoredAdmin.status, 200)
-        assert.equal((await (await call('/api/auth/login', { body: { username: 'admin-lock', password } })).json()).user.role, 'administrador')
+        assert.equal((await (await call('/api/auth/login', { body: { username: 'admin-lock', password, otp: fixtureTotpCode(fixtureTotpSecret) } })).json()).user.role, 'administrador')
         assert.equal((await call('/api/auth/session', { cookie: payCookie })).status, 200)
         assert.equal((await call('/api/config', { cookie: agentCookie })).status, 403)
         const changed = await call('/api/auth/change-password', { cookie: agentCookie, body: { password: 'New-fixture-password-456' } })
@@ -232,6 +330,8 @@ test('API and static protections work in development and production preview', as
         if (server?.close) await server.close()
         else if (server) await new Promise(resolve => { server.httpServer.close(resolve); server.httpServer.closeAllConnections() })
         process.chdir(originalCwd)
+        if (previousTotpKey === undefined) delete process.env.ORBITAL_TOTP_ENCRYPTION_KEY
+        else process.env.ORBITAL_TOTP_ENCRYPTION_KEY = previousTotpKey
         fs.rmSync(dir, { recursive: true, force: true })
       }
     })

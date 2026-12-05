@@ -141,12 +141,23 @@ export default function AdminStudioPage({ content, getBrandStyles, Header, onPub
 
 async function uploadInlineImages(html, fragment = false, adminPassword = "") {
   if (!/\bsrc\s*=["']data:image\//i.test(html)) return html;
+  const inlineImageToBlob = (dataUrl) => {
+    const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([\s\S]*)$/i.exec(dataUrl);
+    if (!match) throw new Error("Una imagen integrada tiene un formato no compatible.");
+    const encoded = match[2].replace(/\s/g, "");
+    if (encoded.length > 4 * Math.ceil((12 * 1024 * 1024) / 3)) throw new Error("Una imagen integrada supera los 12 MB.");
+    let binary;
+    try { binary = atob(encoded); }
+    catch { throw new Error("Una imagen integrada está dañada y no se pudo preparar."); }
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: match[1].toLowerCase() });
+  };
   const inlineSources = [...html.matchAll(/(\bsrc\s*=\s*)(["'])(data:image\/(?:png|jpeg|webp|gif);base64,[\s\S]*?)\2/gi)];
   if (inlineSources.length) {
     let preservedHtml = html;
     for (const match of inlineSources) {
-      const response = await fetch(match[3]);
-      const file = await response.blob();
+      const file = inlineImageToBlob(match[3]);
       if (file.size > 12 * 1024 * 1024) throw new Error("Una imagen integrada supera los 12 MB.");
       const uploaded = await fetch("/api/documentos/imagen", { method: "POST", headers: { "Content-Type": file.type, ...(adminPassword ? { "X-Admin-Password": encodeURIComponent(adminPassword) } : {}) }, body: file });
       const result = await uploaded.json();
@@ -157,8 +168,7 @@ async function uploadInlineImages(html, fragment = false, adminPassword = "") {
   }
   const parsed = new DOMParser().parseFromString(html, "text/html");
   for (const image of parsed.querySelectorAll("img[src^='data:image/']")) {
-    const response = await fetch(image.src);
-    const file = await response.blob();
+    const file = inlineImageToBlob(image.src);
     if (file.size > 12 * 1024 * 1024) throw new Error(`La imagen ${image.alt || "sin nombre"} supera 12 MB.`);
     const uploaded = await fetch("/api/documentos/imagen", { method: "POST", headers: { "Content-Type": file.type, ...(adminPassword ? { "X-Admin-Password": encodeURIComponent(adminPassword) } : {}) }, body: file });
     const result = await uploaded.json();

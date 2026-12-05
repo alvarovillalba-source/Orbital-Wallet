@@ -30,7 +30,9 @@ La vista previa también conecta las rutas API para revisar localmente el build.
 
 Docker Compose ejecuta la aplicación, Caddy y MongoDB. Caddy publica HTTPS. MongoDB se conecta por una red privada de Docker y guarda los datos en el volumen `orbital_mongo`. Los volúmenes `orbital_data` y `orbital_documents` guardan imágenes y documentos. Conservá el nombre del proyecto Compose y sus volúmenes entre actualizaciones.
 
-Para una instalación nueva, copiá `.env.example` a `.env` y asigná el dominio y dos contraseñas independientes. Podés generar cada una con `openssl rand -hex 32`. Protegé el archivo con `chmod 600 .env`. Luego ejecutá:
+Para una instalación nueva, copiá `.env.example` a `.env` y asigná el dominio y dos contraseñas independientes. Podés generar cada una con `openssl rand -hex 32`. Protegé el archivo con `chmod 600 .env`.
+
+Para habilitar Google Authenticator, generá también `ORBITAL_TOTP_ENCRYPTION_KEY` con `openssl rand -hex 32` y guardala en `.env`. La clave cifra los secretos TOTP almacenados; conservá la misma clave en futuras actualizaciones y respaldos. Tras iniciar sesión por primera vez, cada usuario debe asociar un correo; en los siguientes accesos puede ingresar su usuario o ese correo en el campo «Usuario». OTP se configura en «Seguridad de la cuenta». Luego ejecutá:
 
 ```sh
 docker compose up -d --wait mongo

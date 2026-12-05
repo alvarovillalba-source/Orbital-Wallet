@@ -69,7 +69,9 @@ export function installAdminMutationConfirmation() {
     const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
     const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     const isAdmin = localStorage.getItem("orbital-wallet-admin-session-role") === "administrador";
-    const authLifecycle = ["/api/auth/login", "/api/auth/logout"].includes(url.pathname);
+    // Password rotation is a self-service endpoint; its server handler checks
+    // the user's current password unless this is the required first-time change.
+    const authLifecycle = ["/api/auth/login", "/api/auth/logout", "/api/auth/change-password"].includes(url.pathname);
     const requestHeaders = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init.headers || {}).forEach((value, key) => requestHeaders.set(key, value));
     const confirmedByEndpoint = CONFIRMED_ON_SERVER.get(url.pathname)?.has(method);

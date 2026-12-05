@@ -8,7 +8,7 @@ import { Highlight } from "@tiptap/extension-highlight";
 import DOMPurify from "dompurify";
 import { DocumentFormattingToolbar } from "./DocumentRichEditor";
 
-export default function CommunicationEditor({ onChange }) {
+export default function CommunicationEditor({ onChange, initialContent = "<p></p>" }) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" } } }),
@@ -20,7 +20,7 @@ export default function CommunicationEditor({ onChange }) {
       Image.configure({ allowBase64: false }),
       Highlight.configure({ multicolor: true }),
     ],
-    content: "<p></p>",
+    content: initialContent || "<p></p>",
     immediatelyRender: false,
     editorProps: { attributes: { "aria-label": "Texto del comunicado" } },
     onUpdate: ({ editor: updatedEditor }) => onChange(DOMPurify.sanitize(updatedEditor.getHTML())),

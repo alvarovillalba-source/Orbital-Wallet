@@ -1,121 +1,98 @@
-## Executive summary
+# Modelo de amenazas · Orbital Wallet
 
-Orbital Wallet protege casos, documentos internos y credenciales detrás de una aplicación pública. La exposición histórica en GitHub quedó como hallazgo de la revisión anterior y está fuera de este QA. La imagen activa está limpia, el lector PDF corregido pasó el QA y MongoDB ya tiene recuperación verificada. Studio ahora usa una versión corregida de Mammoth y sanitiza el HTML convertido. Portada y Studio tienen CSP con hashes de scripts. El volcado usa una identidad MongoDB de solo lectura. Las claves IAM de adjuntos y respaldo siguen siendo permanentes por la restricción de AWS sobre IAM Roles Anywhere. Las pruebas de seguridad vuelven a cubrir la política de adjuntos y el límite de login. Se repitieron las pruebas de CSP y restauración y se verificaron las dos claves IAM activas. El límite por cliente detrás de Caddy y la alerta de respaldos ya tienen controles verificados.
+**Fecha:** 2 de diciembre de 2026
 
-## Scope and assumptions
+## Resumen ejecutivo
 
-- Quinta revisión del árbol de trabajo sobre `1c14760`, Lightsail, MongoDB y S3. El foco fue la CSP de portada y Studio, la identidad de respaldo de MongoDB y las claves IAM de S3. Se conservó la evidencia previa sobre GitHub. Se cubrieron los flujos de usuario, administración, importación, publicación, compilación, respaldo y restauración.
-- El propietario confirmó dos reglas. Todo usuario autenticado puede consultar documentos de Wallet y capturas de Pay. Quien tiene contraseña temporal debe cambiarla primero. La autorización de escritura es independiente.
-- El propietario acepta que el histórico de usuarios quede en commits anteriores. Esa aceptación no se extiende a otros datos operativos. La revisión trató casos y archivos como internos. Queda por determinar si algún documento tiene requisitos adicionales de conservación o privacidad.
-- La recuperación se comprobó mediante restauración local del volcado. Los tiempos objetivos de recuperación y pérdida tolerable siguen por definir. El alcance excluyó pruebas intrusivas, carga contra producción y restauración de una instancia Lightsail.
+Orbital Wallet es una aplicación web accesible desde Internet para administración y operación de pagos, documentación y casos. El contexto confirmado incluye datos internos, de clientes y de transacciones. Las principales fronteras son navegador/proxy/aplicación, aplicación/MongoDB, aplicación/S3 y fuentes externas/editor de documentos. El código contiene controles relevantes de autenticación, autorización, CSP, validación SSRF, límites de tamaño y enlaces firmados. Las rutas públicas probadas en producción exigieron sesión para datos privados y salud devolvió OK. El foco de riesgo residual es la disponibilidad de login/importación y la protección de credenciales de operadores. No se demostró un bypass de autenticación o autorización.
 
-## System model
+## Alcance y supuestos
 
-### Primary components
+- **En alcance:** cliente React, middleware Node/Vite, APIs, importación/publicación de documentos, MongoDB, S3, proxy y build según los archivos del repositorio.
+- **Contexto confirmado:** exposición a Internet y manejo de datos internos, de clientes y transacciones.
+- **Autenticación esperada:** usuario/contraseña y OTP para cuentas ya inscritas; correo y TOTP obligatorios durante onboarding. Roles de agente y administrador y permisos por módulo.
+- **Despliegue:** se verificó el dominio de producción por navegador mediante GET de solo lectura. La topología de Caddy, app, MongoDB y AWS se infiere del Compose y no se inspeccionó directamente en infraestructura.
+- **Fuera de alcance:** pruebas de penetración, datos productivos, consultas AWS/GitHub, configuración real del host, cuentas de terceros y revisión de cada dependencia transitiva.
 
-- **Aplicación.** React y Vite Preview con middleware Node detrás de Caddy. El código del navegador administra vistas y edición. Las comprobaciones de permisos están en Node. `Dockerfile:17`, `Caddyfile:12`, `vite.config.js:798`–`:849`.
-- **Persistencia.** MongoDB guarda datasets de operación. El bucket de adjuntos guarda objetos privados y los volúmenes montados conservan material anterior. `server/data-store.js:22`–`:37`, `server/asset-store.js:50`–`:78`, `compose.yaml:22`–`:24`.
-- **Recuperación.** Un timer systemd ejecuta el volcado lógico y lo entrega a un contenedor auxiliar que sube un objeto cifrado a un bucket separado. Lightsail administra snapshots diarios. EventBridge consulta S3 con `scripts/mongo-backup/monitor.py:12`–`:34` y CloudWatch integra la alarma con SNS. `scripts/mongo-backup/orbital-mongo-backup.timer:5`–`:6`, `scripts/mongo-backup/backup.sh:15`–`:31`, `scripts/mongo-backup/upload.mjs:22`–`:34` y estado de AWS.
-- **Build y desarrollo.** GitHub y el lockfile abastecen el build. Docker limita los archivos de entrada y los datos ficticios de QA se generan en directorios locales aislados. `.dockerignore:1`–`:24`, `Dockerfile:5`–`:9`, `tests/security.test.mjs:39`–`:64`.
+## Modelo del sistema
 
-### Data flows and trust boundaries
+### Componentes y fronteras de confianza
 
-- **Navegador → Caddy → Node.** HTTPS en el borde y HTTP por la red Docker. Credenciales, cookies, permisos y cuerpos de solicitudes. Caddy sobrescribe la IP que envía al servidor. El login valida que el socket corresponda al proxy configurado antes de usarla. `Caddyfile:12`–`:14`, `server/client-ip.js:19`–`:34`. Hay validación de sesión, comprobación de origen cuando está presente, límites de cuerpos y una cookie HttpOnly y SameSite Strict. `Caddyfile:1`–`:12`, `vite.config.js:49`–`:55`, `:761`–`:848`.
-- **Node → MongoDB.** Identidad de aplicación en una red Docker interna. Cruzan registros, hashes y configuraciones. Se aplican revisiones en escrituras. `compose.yaml:8`–`:19`, `:32`–`:45`, `:78`–`:80`, `server/data-store.js:114`–`:136`.
-- **Node y navegador → S3 de adjuntos.** SDK autenticado y HTTPS. Los enlaces firmados se limitan a un objeto y duran cinco minutos. El bucket está cifrado, versionado y con acceso público bloqueado. `server/asset-store.js:87`–`:106` y estado de AWS.
-- **Fuentes externas → importador → Studio o visor.** Validación de red y sanitización para URLs y HTML de publicación. El editor procesa PDF y DOCX en el navegador, sanitiza el HTML del DOCX y el panel lo encierra en un iframe de origen opaco. Existe también una ruta directa pública. `server/security.js:7`–`:79`, `public/orbital-studio.html:149`–`:198`, `:437`, `src/AdminStudioPage.jsx:124`–`:133`.
-- **MongoDB → respaldo → S3 privado → restauración.** BSON comprimido por el usuario de solo lectura de MongoDB para `orbital_wallet`. S3 recibe por TLS, valida SHA-256 y usa AES256. El escritor IAM se limita a nuevas copias del prefijo. El lector autorizado para recuperación es independiente. `scripts/mongo-backup/backup.sh:15`–`:31`, `scripts/mongo-backup/upload.mjs:16`–`:34` y políticas AWS.
-- **Operador → GitHub, AWS y host.** SSH con clave y CLI de AWS administran el despliegue. El firewall limita SSH a la IPv4 administrativa y al acceso de consola. Los archivos actuales quedan fuera de la imagen y de `main`. Los objetos históricos de GitHub son otra vía pública observada. `Dockerfile:5`–`:9`, `.dockerignore:1`–`:24` y consultas de GitHub y Lightsail.
-
-#### Diagram
+1. **Navegador → Caddy → Node/Vite.** Tráfico público HTTPS llega al dominio de producción. El proxy pasa la IP cliente en una cabecera que el servidor acepta solo del proxy configurado (`Caddyfile:1-14`, `server/client-ip.js`). Node aplica sesión, rol, permisos, controles de origen y límites de cuerpo (`vite.config.js:835-855`). En producción, portada y salud cargaron; las rutas de datos anónimas probadas devolvieron mensajes de autenticación/autorización.
+2. **Node → MongoDB.** La aplicación usa credenciales MongoDB por entorno y red Docker interna. Persiste usuarios, sesiones históricas, configuración y casos (`compose.yaml:8-45`, `server/data-store.js:22-41, 96-137`).
+3. **Node/navegador → S3 de adjuntos.** El servidor accede con SDK; el navegador recibe redirección a URL firmada por objeto, con vigencia de 300 segundos (`server/asset-store.js:16-25, 87-109`).
+4. **Editor → importaciones externas.** Orbital Studio recibe documentos y URLs. El servidor valida HTTPS, IP pública en cada resolución/conexión y redirecciones; limita bytes descargados. HTML se sanitiza y los documentos publicados se sirven con CSP restrictiva (`server/security.js:8-79`, `vite.config.js:1630-1647`).
+5. **Build → runtime.** El lockfile y dependencias alimentan una imagen Node; Compose inyecta secretos desde el entorno. La red `database` está marcada interna (`Dockerfile`, `compose.yaml:8-45, 77-81`).
 
 ```mermaid
 flowchart LR
-  B["Navegador"] -->|HTTPS| C["Caddy"]
-  C -->|HTTP interno| A["App Node"]
-  A -->|Red privada| M["MongoDB"]
-  A -->|SDK autenticado| S["S3 adjuntos"]
-  B -->|Enlace firmado| S
-  B -->|Editor aislado| F["Studio"]
-  A -->|HTTPS| E["Fuentes externas"]
-  G["GitHub"] -->|Build| A
-  M -->|Volcado| J["Servicio de respaldo"]
-  J -->|HTTPS y checksum| R["S3 respaldos"]
-  R -->|Restauracion aislada| T["MongoDB local"]
-  R -->|Metadatos| W["Monitor de respaldos"]
-  W -->|Metrica y alarma| N["CloudWatch y SNS"]
+  U[Usuarios por navegador] -->|HTTPS| C[Caddy / proxy]
+  C -->|HTTP interno + IP cliente| A[Aplicación Node / React]
+  A -->|Credenciales de servicio| M[(MongoDB)]
+  A -->|SDK| S[(S3 de adjuntos)]
+  A -->|URL firmada temporal| U
+  U -->|Archivos / URL| E[Orbital Studio]
+  E -->|Importación validada| X[Fuentes externas]
+  E -->|Contenido y publicación| A
+  G[Git + dependencias] -->|Build| A
 ```
 
-## Assets and security objectives
+## Activos
 
-| Activo | Por qué importa | Objetivo |
+| Activo | Objetivo de seguridad |
+|---|---|
+| Contraseñas, hashes, sesiones y clave TOTP | Confidencialidad; prevenir toma de cuentas. |
+| Casos, datos de clientes y transacciones | Confidencialidad, integridad y trazabilidad. |
+| Documentos, guías e imágenes | Confidencialidad e integridad; autorización por rol/módulo. |
+| Credenciales de MongoDB y AWS | Limitar acceso a datos y objetos al mínimo necesario. |
+| Disponibilidad de login, APIs y documentos | Mantener operación y soporte. |
+| Fuentes de build y dependencias | Evitar introducir código malicioso al navegador o servidor. |
+
+## Capacidades del atacante
+
+**Considerado:** visitante sin cuenta que puede enviar solicitudes al sitio; usuario autenticado con permisos limitados; usuario que intenta abusar de importación; atacante que obtiene una credencial de usuario o un enlace firmado; dependencia/CDN no disponible o comprometida.
+
+**No asumido:** control inicial del host, proxy, AWS, MongoDB, repositorio privado o una sesión válida de administrador. La divulgación de un archivo por un usuario autorizado no se considera fallo salvo que el archivo cruce los permisos definidos.
+
+## Superficies de entrada
+
+| Superficie | Amenazas principales | Controles evidenciados |
 |---|---|---|
-| Sesiones, hashes y llaves | Acceso a la aplicación, al host o a archivos | C/I |
-| Casos, documentos y reportes | Información interna y trazabilidad | C/I/A |
-| Imágenes y objetos firmados | Evidencia operativa, acotada por objeto | C/I/A |
-| Respaldos y snapshots | Recuperación ante pérdida o corrupción | C/I/A |
-| Historial Git y capas de build | Código y riesgo de republicar datos | C/I |
+| Login, correo, OTP y sesión | Fuerza bruta, reutilización de OTP, robo/replay de sesión | Límites y bloqueos, OTP de un uso, cookie HttpOnly/SameSite y caducidad de 8 h (`vite.config.js:47-61, 260-303, 1848-1902`). |
+| APIs de admin, agentes y casos | Escalada de rol, acceso a módulos/casos ajenos | Middleware de sesión y autorización por ruta, revalidación de contraseña en operaciones críticas (p. ej. `vite.config.js:1022-1048, 1133-1154`). |
+| Importación desde URL | SSRF, redirección a red local, respuesta enorme | Validación DNS/IP en conexión y redirecciones; límite de lectura 50 MB (`server/security.js:31-77`). |
+| Carga de imágenes/documentos | Archivo falso, carga sobredimensionada, contenido activo | Tipos y firma mágica para imágenes, límite 12 MB, sanitización y CSP (`vite.config.js:1041-1059`, `server/security.js:8-15, 79`). |
+| Orbital Studio y CDN | Mensajes falsificados dentro del frame, cadena de suministro, indisponibilidad | Iframe sandbox, CSP, SRI en Mammoth/DOMPurify (`src/AdminStudioPage.jsx:124-134`, `public/orbital-studio.html:440-441`). |
+| Proxy, build y secretos | Suplantación de IP, exposición de credenciales o datos en la imagen | Proxy explícito, redes separadas y secretos por entorno (`server/client-ip.js`, `compose.yaml`, `.dockerignore`). |
 
-## Attacker model
+## Rutas de abuso priorizadas
 
-### Capabilities
+| ID | Ruta y objetivo | Probabilidad | Impacto | Prioridad | Controles y recomendación |
+|---|---|---:|---:|---|---|
+| TM-01 | Visitante distribuye intentos contra login o fuerza bloqueos de cuentas legítimas para interrumpir acceso. | Media | Media | Media | Límites por cuenta/IP y bloqueos están implementados. Vigilar tasas de 429/423 y revisar que las políticas de bloqueo permitan recuperación operativa. |
+| TM-02 | Usuario autenticado intenta acceder a datos de otro rol/módulo o cambia contenido fuera de su permiso. | Baja | Alta | Media | La autorización se realiza en las rutas API; mantener pruebas matriciales por agente/admin, módulo y ownership de caso para cada endpoint nuevo. |
+| TM-03 | Atacante persuade a un operador para importar una URL manipulada que apunte a una IP privada o redirija a ella. | Baja | Alta | Baja | Resolución comprobada en cada conexión y redirección, solo HTTPS y bloqueo de IPs no públicas; suite SSRF aprobada. Revisar cambios al dispatcher y resolución DNS. |
+| TM-04 | Una cuenta legítima publica/importa archivos grandes concurrentemente y degrada memoria/CPU del servidor. | Media | Media | Media | Límite de 50 MB en importación, 12 MB por imagen, 64 MB por petición y restricciones del proxy. Ajustar límites según concurrencia y medir memoria/tiempo de procesamiento. |
+| TM-05 | CDN no disponible o cambia el contenido de una biblioteca de Studio. | Baja | Baja/Media | Baja | SRI para bibliotecas y CSP restringida; empaquetar localmente si la disponibilidad del editor es requisito crítico. |
+| TM-06 | Robo de sesión de usuario permite operar hasta el vencimiento o revocación. | Baja | Alta | Media | TOTP, token aleatorio, cookie HttpOnly/SameSite, HTTPS y sesión de 8 h. Mantener Secure detrás de TLS, revocar ante cambios de contraseña, rol y permisos; limitar acceso al dispositivo. |
+| TM-07 | Visitante anónimo abre la página independiente de Orbital Studio. | Alta | Baja | Baja | Se observó la herramienta al visitar el HTML público en producción; no se comprobó publicación ni acceso a datos. Cambio local restringe la página a admins con sesión y bloquea a agentes/cuentas incompletas. Falta desplegar y repetir la verificación en producción. |
 
-Visitante sin sesión que puede consultar rutas públicas o GitHub, cuenta con permiso limitado o temporal, proveedor de documentos no confiables y tercero que obtenga una clave o copia. También se consideran errores operativos y fallos del host.
+## Calibración de criticidad
 
-### Non-capabilities
+- **Alta:** lectura masiva de casos/datos de clientes, cambio de permisos o escritura no autorizada en registros.
+- **Media:** indisponibilidad de login o APIs, acceso con una cuenta tomada, o interrupción del flujo de importación.
+- **Baja:** fallo temporal de una biblioteca externa mientras el resto de la app funciona.
+- Los niveles asumen una sola instancia de aplicación según Compose y controles descritos en el código. El impacto aumentaría si hubiera replicación, cargas mayores o requisitos regulatorios no reflejados aquí.
 
-No se presupone acceso inicial a IAM, al host, a claves de servicio, a la red interna ni a sesiones ajenas. Leer adjuntos compartidos después de cumplir los requisitos de inicio de sesión forma parte de la funcionalidad autorizada.
+## Recomendaciones de foco
 
-## Entry points and attack surfaces
+1. Mantener tests de autorización por rol, módulo, onboarding y revocación al evolucionar APIs.
+2. Instrumentar intentos de acceso, límites de tasa, errores de importación, memoria y latencia; probar alertas fuera de este QA local.
+3. Evaluar empaquetar Mammoth/DOMPurify localmente si Studio necesita operar durante cortes de CDN.
+4. Confirmar en revisión de despliegue el alcance de IAM, acceso de MongoDB, reglas de firewall y disponibilidad de la clave TOTP; este QA no inspeccionó recursos activos.
 
-| Superficie | Cómo se alcanza | Límite | Notas | Evidencia |
-|---|---|---|---|---|
-| Login y rutas de gestión | HTTPS | Navegador a Node | Sesión, roles, confirmación y límites | `vite.config.js:829`–`:848`, `:1648`–`:1686` |
-| Lectura de documentos y capturas | Rutas de archivos y API | Identidad a S3 | Sesión y cambio de contraseña para lectura. El permiso de carga de Pay se evalúa por separado. | `vite.config.js:798`–`:813`, `:936`–`:949` |
-| Editor, PDF, DOCX y URL | Archivos, HTML y fuentes externas | Entrada no confiable a navegador y servidor | Iframe, parsers y CSP específica de guías | `public/orbital-studio.html:149`–`:198`, `:437`, `server/security.js:79` |
-| Git e imagen | Repositorio público y build del host | Desarrollo a producción | Rama limpia, objetos antiguos accesibles | `.dockerignore:1`–`:24`, `Dockerfile:5`–`:9` |
-| SSH y acceso a S3 | Firewall y credenciales | Operación a host y almacenamiento | SSH por clave, alcance IAM definido | `scripts/provision-s3.sh:39`–`:48`, consultas AWS |
-| Backup y recuperación | Timer, escritura en S3 y recuperación autorizada | Producción a almacenamiento y entorno aislado | SHA-256, cifrado y retención | `scripts/mongo-backup/` |
+## Validación y QA
 
-## Top abuse paths
+El propietario confirmó ambos contextos: uso interno más datos de clientes/transacciones y exposición a Internet. En producción se observó la portada de login, `/api/health` con `status: ok`, respuestas sin contenido para `/api/config`, `/api/comunicados`, `/api/modulos`, `/api/portales` y `/api/pay/guias`, y `/admin/studio` redirigido al login administrativo. `/orbital-studio.html` está disponible sin sesión como editor independiente; no se intentó importar ni publicar. Se añadió un control local que requiere sesión administrativa completa. No se ingresaron credenciales ni OTP, y no se obtuvieron códigos HTTP/cabeceras a nivel de transporte. La corrección aún no está en producción.
 
-1. **Lectura de material histórico.** Una referencia antigua de GitHub puede conservar documentos y casos que ya salieron de la rama principal.
-2. **Contenido externo en el editor.** Un archivo no confiable puede afectar un parser o el contexto de importación. El riesgo aumenta si el editor se usa desde su ruta directa.
-3. **Regresión en la autorización.** Una nueva ruta de archivo podría omitir el requisito de cambiar la contraseña temporal. Las rutas actuales de Wallet y capturas se probaron con cuentas ficticias.
-4. **Interrupción del inicio de sesión.** Un fallo de resolución del proxy devuelve el límite al socket. Clientes que comparten una dirección pública o actividad distribuida pueden afectar la disponibilidad.
-5. **Abuso de identidad de servicio o administración.** El acceso a una clave permite acciones dentro de los permisos del host o del bucket.
-6. **Pérdida de la capacidad de recuperación.** Una copia ausente o la falta de telemetría dispara la alerta. Una copia reciente pero no restaurable requiere una verificación independiente.
-7. **Reenvío de un enlace firmado.** El receptor de una firma vigente obtiene acceso temporal al objeto correspondiente.
-
-## Threat model table
-
-| Threat ID | Threat source | Prerequisites | Threat action | Impact | Impacted assets | Existing controls (evidence) | Gaps | Recommended mitigations | Detection ideas | Likelihood | Impact severity | Priority |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| TM-001 | Documento externo o dependencia | Se importa un archivo en Studio | Afectar el parser o el contexto de edición | Alteración o exposición ligada a la sesión de edición | Studio y guías | PDF.js y Mammoth actualizados, SRI y sanitización DOCX, `public/orbital-studio.html:149`–`:198`, `:440`–`:441` | La ruta directa usa CSP y admite el origen de dependencias de Studio | Mantener hashes, integridad e inventario de dependencias | Alertas de parsers y monitoreo CSP | Baja a media, requiere procesar un archivo | Media según contexto | medium |
-| TM-002 | Visitante de GitHub | Acceso público por referencia antigua | Leer datos históricos | Divulgación de casos y adjuntos | Git y archivos internos | `main` limpio e imagen sin datos, `.dockerignore:18` | GitHub todavía sirve archivos antiguos | Gestionar purga de material sensible con GitHub | Comprobaciones HEAD sin divulgar identificadores antiguos | Alta, comprobada sin sesión | Alta por amplitud del archivo | high |
-| TM-003 | Falla o error operativo | Fallan copias o el almacenamiento | Degradar la capacidad de recuperación | Recuperación incompleta | MongoDB y adjuntos | Volcado restaurado, versionado y alarma por antigüedad o falta de telemetría, `scripts/mongo-backup/monitor.py:12`–`:34` | Antigüedad no prueba restaurabilidad y primer snapshot pendiente | Mantener ejercicios de restauración y revisar notificaciones | Alarma confirmada y estado del timer | Baja a media, hay tres copias disponibles y una restauración reciente verificada | Alta si se pierden copias útiles | medium |
-| TM-004 | Visitante de la API o falla de DNS | Acceso al login o pérdida de resolución del proxy | Agotar límites de cuenta o dirección | Interrupción temporal de autenticación | Disponibilidad | IP por cliente desde Caddy y límites por cuenta, `server/client-ip.js:19`–`:34`, `vite.config.js:1655`–`:1688` | La resolución fallida hace que se use la IP del socket | Observar la tasa de 429 y fallas del resolver | Métricas de disponibilidad por intervalo | Baja a media, el límite global original quedó mitigado | Media por recuperación temporal | medium |
-| TM-005 | Tercero con clave | Acceso a clave SSH o IAM | Usar permisos del host o S3 | Lectura o cambios según el alcance | Host, adjuntos y respaldo | Firewall SSH limitado a IPv4 administrativa y consola. IAM acotado, `scripts/provision-s3.sh:42`–`:43` | Claves AWS de duración indefinida | Migrar a credenciales temporales cuando AWS habilite una identidad de carga compatible | Eventos SSH y accesos S3 inesperados | Baja a media, requiere credencial y origen permitido para SSH | Alta si compromete el host | medium |
-| TM-006 | Receptor de una firma | Recibe una URL vigente | Leer el objeto firmado | Divulgación temporal individual | Adjunto | Firma de 300 s, `server/asset-store.js:106` | Enlace transportable durante su vigencia | Evitar registrar firmas y revisar requisitos de documentos sensibles | Accesos anómalos sin registrar la firma | Baja, requiere recibir el enlace | Media por objeto | low |
-| TM-007 | Usuario con contraseña temporal | Regresión en una ruta de lectura | Consultar un adjunto antes de cumplir la política | Acceso anticipado | Documentos y capturas | Bloqueo central en `vite.config.js:800`–`:806` y matriz en `tests/security.test.mjs:130`–`:137`, `:190`–`:198` | Las nuevas rutas deben aplicar la misma regla | Mantener regresiones de lectura y escritura separadas | Pruebas por estado de sesión | Baja, las rutas comprobadas están cubiertas | Media por acceso a datos internos | low |
-
-## Criticality calibration
-
-- **Critical.** Control no autorizado del host o acceso remoto amplio a la base activa.
-- **High.** Divulgación pública comprobada de adjuntos internos o pérdida de datos sin respaldos recuperables.
-- **Medium.** Bloqueo temporal del login o acceso anticipado a documentos con una sesión temporal.
-- **Low.** Reenvío aislado de un enlace de corta duración o falta de visibilidad sobre una operación que ya tiene controles compensatorios.
-
-## Focus paths for security review
-
-| Ruta | Motivo | Amenazas |
-|---|---|---|
-| `public/orbital-studio.html`, `src/AdminStudioPage.jsx` | Aislamiento, dependencias y mensajes de Studio | TM-001 |
-| `.dockerignore`, `Dockerfile`, historial Git | Protección del contexto de build y copias históricas | TM-002 |
-| `scripts/mongo-backup/`, `compose.yaml` | Privilegios, programación y restauración | TM-003, TM-005 |
-| `Caddyfile`, `vite.config.js` | Autorización, sesiones, cabeceras y límites | TM-001, TM-004, TM-007 |
-| `server/asset-store.js`, `scripts/provision-s3.sh` | Permisos IAM y enlaces de adjuntos | TM-005, TM-006 |
-
-## Notes on use
-
-Se revisaron autenticación, archivos, consola, importaciones, despliegue, respaldo y restauración. Se contrastaron las fronteras de ejecución con el código y AWS. La matriz de autorización usó cuentas ficticias y el QA de Studio usó documentos sintéticos en producción. La restauración del último respaldo se repitió localmente y la alarma se comprobó sin forzar un fallo operativo. El rol de MongoDB se verificó por consulta administrativa. AWS volvió a denegar Roles Anywhere por política de organización. Los escenarios simulados del monitor y las comprobaciones de GitHub corresponden a revisiones anteriores.
+En local, `npm run build` pasó, `npm run lint` finalizó con advertencias y `node tests/security.test.mjs` aprobó sus 7 pruebas en desarrollo/preview. Las pruebas usan fixtures y datos sintéticos; no representan una prueba de penetración.

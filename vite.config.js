@@ -2,7 +2,7 @@ import { downloadDisposition, readAsset, saveAsset, serveAsset, usesS3 } from '.
 import { bindDataContext, checkDataStore, DataConflictError, initializeDataStore, readData, withDataContext, writeData, writeDataBatch } from './server/data-store.js'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { sanitizeDocument, validateImportUrl, fetchPublicUrl, readLimitedText, documentCsp } from './server/security.js'
 import { createClientIpResolver } from './server/client-ip.js'
@@ -27,6 +27,9 @@ const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const userLoginAttemptsFile = path.resolve(process.cwd(), 'data/usuarios-intentos-acceso.json')
 const authSessions = new Map()
+const pendingTotpSecrets = new Map()
+const authActionAttempts = new Map()
+const acceptedTotpSteps = new Map()
 const scryptAsync = promisify(scrypt)
 const loginAttempts = new Map()
 const LOGIN_WINDOW = 15 * 60 * 1000
@@ -66,6 +69,19 @@ function allowLogin(key, limit) {
     loginAttempts.set(key, { count: 0, until: now + LOGIN_WINDOW })
   }
   return ++loginAttempts.get(key).count <= limit
+}
+
+function allowAuthAction(key, limit = 5) {
+  const now = Date.now()
+  for (const [entry, state] of authActionAttempts) if (state.until <= now) authActionAttempts.delete(entry)
+  let state = authActionAttempts.get(key)
+  if (!state) {
+    if (authActionAttempts.size >= 10000) return false
+    state = { count: 0, until: now + LOGIN_WINDOW }
+    authActionAttempts.set(key, state)
+  }
+  state.count++
+  return state.count <= limit
 }
 
 async function verifyLoginPassword(password, storedHash) {
@@ -153,6 +169,8 @@ async function readUsers() {
       changed = true
     }
     user.failedAttempts = Number.isInteger(user.failedAttempts) ? user.failedAttempts : 0
+    const mustSetEmail = !String(user.email || '').trim()
+    if (Boolean(user.mustSetEmail) !== mustSetEmail) { user.mustSetEmail = mustSetEmail; changed = true }
     if (!Number.isInteger(user.lockoutLevel) || user.lockoutLevel < 0) { user.lockoutLevel = 0; changed = true }
     user.locked = Boolean(user.locked)
     user.blockedByAdmin = Boolean(user.blockedByAdmin)
@@ -163,7 +181,8 @@ async function readUsers() {
     if (user.lockedUntil !== null && user.lockedUntil !== undefined && !Number.isFinite(Date.parse(user.lockedUntil))) { user.lockedUntil = null; changed = true }
     else if (user.lockedUntil === undefined) { user.lockedUntil = null; changed = true }
     if (!Array.isArray(user.projects)) {
-      user.projects = ['wallet', 'pay']
+      // Legacy profiles without an explicit grant receive no agent access.
+      user.projects = []
       changed = true
     } else {
       const projects = user.projects.filter((project) => allowedProjects.has(project))
@@ -220,7 +239,68 @@ function safeUser(user) {
   delete publicUser.password
   delete publicUser.passwordHash
   delete publicUser.sessionToken
+  delete publicUser.totpSecret
+  delete publicUser.totpLastStep
+  publicUser.totpEnabled = Boolean(user.totpSecret)
   return publicUser
+}
+
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+function encodeBase32(bytes) {
+  let bits = 0, value = 0, out = ''
+  for (const byte of bytes) { value = (value << 8) | byte; bits += 8; while (bits >= 5) { out += BASE32[(value >>> (bits - 5)) & 31]; bits -= 5 } }
+  if (bits) out += BASE32[(value << (5 - bits)) & 31]
+  return out
+}
+function decodeBase32(value) {
+  let bits = 0, buffer = 0
+  const out = []
+  for (const char of String(value).toUpperCase().replace(/=+$/,'')) { const digit = BASE32.indexOf(char); if (digit < 0) throw new Error('Clave OTP inválida.'); buffer = (buffer << 5) | digit; bits += 5; if (bits >= 8) { out.push((buffer >>> (bits - 8)) & 255); bits -= 8 } }
+  return Buffer.from(out)
+}
+function totp(secret, timestamp = Date.now()) {
+  const counter = Math.floor(timestamp / 30000)
+  const message = Buffer.alloc(8); message.writeBigUInt64BE(BigInt(counter))
+  const digest = createHmac('sha1', decodeBase32(secret)).update(message).digest()
+  const offset = digest[digest.length - 1] & 15
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
+function verifyTotp(secret, code) {
+  if (!/^\d{6}$/.test(String(code || ''))) return null
+  const actual = Buffer.from(String(code))
+  const currentStep = Math.floor(Date.now() / 30000)
+  for (const drift of [-1, 0, 1]) {
+    const step = currentStep + drift
+    const expected = Buffer.from(totp(secret, step * 30000))
+    if (timingSafeEqual(actual, expected)) return step
+  }
+  return null
+}
+function acceptFreshTotpStep(username, step, savedStep = 0) {
+  if (!Number.isInteger(step) || step <= Math.max(Number(savedStep) || 0, acceptedTotpSteps.get(username) || 0)) return false
+  acceptedTotpSteps.set(username, step)
+  if (acceptedTotpSteps.size > 10000) {
+    const oldestAllowed = Math.floor(Date.now() / 30000) - 3
+    for (const [user, accepted] of acceptedTotpSteps) if (accepted < oldestAllowed) acceptedTotpSteps.delete(user)
+  }
+  return true
+}
+function totpEncryptionKey() {
+  const value = process.env.ORBITAL_TOTP_ENCRYPTION_KEY || ''
+  if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error('Configurá ORBITAL_TOTP_ENCRYPTION_KEY con 32 bytes aleatorios en hexadecimal para usar OTP.')
+  return Buffer.from(value, 'hex')
+}
+function encryptTotpSecret(secret) {
+  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', totpEncryptionKey(), iv)
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+  return [iv.toString('hex'), cipher.getAuthTag().toString('hex'), encrypted.toString('hex')].join(':')
+}
+function decryptTotpSecret(value) {
+  const [iv, tag, encrypted] = String(value || '').split(':')
+  if (!iv || !tag || !encrypted) return ''
+  const decipher = createDecipheriv('aes-256-gcm', totpEncryptionKey(), Buffer.from(iv, 'hex'))
+  decipher.setAuthTag(Buffer.from(tag, 'hex'))
+  return Buffer.concat([decipher.update(Buffer.from(encrypted, 'hex')), decipher.final()]).toString('utf8')
 }
 
 function readRequestBody(request) {
@@ -800,8 +880,21 @@ function comunicadosApi() {
         }
         const actor = await currentSessionUser(request)
         const isDocumentAsset = pathname.startsWith('/document-assets/')
+        const isOrbitalStudioPage = pathname === '/orbital-studio.html'
         const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password'].includes(pathname)
+        if (isOrbitalStudioPage) {
+          response.setHeader('Cache-Control', 'private, no-store')
+          if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
+          if (!actor) {
+            response.writeHead(302, { Location: '/admin', 'Cache-Control': 'private, no-store' })
+            return response.end()
+          }
+          if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Orbital Studio está disponible solo para administración.' })
+          if (actor.mustChangePassword || actor.mustSetEmail || !actor.totpSecret) return sendJson(response, 403, { error: 'Completá la configuración de seguridad de tu cuenta para abrir Orbital Studio.' })
+        }
         if (actor?.mustChangePassword && (isDocumentAsset || isProtectedApi)) return sendJson(response, 403, { error: 'Cambiá tu contraseña temporal para continuar.' })
+        if (actor?.mustSetEmail && isProtectedApi && pathname !== '/api/auth/profile-email') return sendJson(response, 403, { error: 'Asociá un correo electrónico para continuar.' })
+        if (actor && !actor.totpSecret && (isDocumentAsset || isProtectedApi) && !['/api/auth/profile-email', '/api/auth/totp/setup'].includes(pathname)) return sendJson(response, 403, { error: 'Configurá Google Authenticator para continuar.' })
         if (!isDocumentAsset) return next()
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder al documento.' })
         if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
@@ -1638,6 +1731,94 @@ function comunicadosApi() {
         return sendJson(response, 200, { user: safeUser(user) })
       })
 
+      use('/api/auth/totp/setup', async (request, response, next) => {
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para configurar el autenticador.' })
+        try { totpEncryptionKey() } catch (error) { return sendJson(response, 503, { error: error.message }) }
+        if (request.method === 'GET') {
+          if (actor.totpSecret) return sendJson(response, 409, { error: 'La verificación en dos pasos ya está activada.' })
+          for (const [username, pending] of pendingTotpSecrets) if (pending.expiresAt <= Date.now()) pendingTotpSecrets.delete(username)
+          let pending = pendingTotpSecrets.get(actor.username)
+          if (!pending || pending.expiresAt <= Date.now()) {
+            pending = { secret: encodeBase32(randomBytes(20)), expiresAt: Date.now() + 10 * 60 * 1000 }
+            pendingTotpSecrets.set(actor.username, pending)
+          }
+          const secret = pending.secret
+          const label = encodeURIComponent(`Orbital Wallet:${actor.username}`)
+          const issuer = encodeURIComponent('Orbital Wallet')
+          return sendJson(response, 200, { secret, expiresAt: pending.expiresAt, provisioningUri: `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30` })
+        }
+        if (request.method !== 'POST') return next()
+        const attemptKey = `totp-enable:${actor.username}`
+        if (!allowAuthAction(attemptKey)) return sendJson(response, 429, { error: 'Demasiados códigos incorrectos. Intentá nuevamente en 15 minutos.' })
+        try {
+          const { code } = await readRequestBody(request)
+          const pending = pendingTotpSecrets.get(actor.username)
+          const acceptedStep = pending && verifyTotp(pending.secret, code)
+          if (!pending || pending.expiresAt < Date.now() || !acceptFreshTotpStep(actor.username, acceptedStep)) return sendJson(response, 400, { error: 'El código no es válido, ya fue utilizado o venció. Generá una clave nueva e intentá otra vez.' })
+          const users = await readUsers(), user = users.find((item) => item.username === actor.username)
+          if (!user) return sendJson(response, 404, { error: 'No se encontró la cuenta.' })
+          user.totpSecret = encryptTotpSecret(pending.secret)
+          user.totpLastStep = acceptedStep
+          await writeData(usuariosFile, users)
+          pendingTotpSecrets.delete(actor.username)
+          authActionAttempts.delete(attemptKey)
+          await revokeUserSessions(actor.username)
+          response.setHeader('Set-Cookie', 'orbital_admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+          return sendJson(response, 200, { ok: true, enabled: true })
+        } catch (error) { return sendJson(response, 400, { error: error.message || 'No se pudo activar la verificación en dos pasos.' }) }
+      })
+
+      use('/api/auth/totp/disable', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'La sesión venció. Iniciá sesión nuevamente.' })
+        const attemptKey = `totp-disable:${actor.username}`
+        if (!allowAuthAction(attemptKey)) return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente en 15 minutos.' })
+        try {
+          const { password, code } = await readRequestBody(request)
+          if (!await verifyPassword(String(password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña no es correcta.' })
+          const acceptedStep = actor.totpSecret && verifyTotp(decryptTotpSecret(actor.totpSecret), code)
+          if (!actor.totpSecret || !acceptFreshTotpStep(actor.username, acceptedStep, actor.totpLastStep)) return sendJson(response, 401, { error: 'El código de autenticación no es válido o ya fue utilizado.' })
+          const users = await readUsers(), user = users.find((item) => item.username === actor.username)
+          delete user.totpSecret
+          delete user.totpLastStep
+          await writeData(usuariosFile, users)
+          authActionAttempts.delete(attemptKey)
+          await revokeUserSessions(actor.username)
+          response.setHeader('Set-Cookie', 'orbital_admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+          return sendJson(response, 200, { ok: true, enabled: false })
+        } catch (error) { return sendJson(response, 400, { error: error.message || 'No se pudo desactivar OTP.' }) }
+      })
+
+      use('/api/auth/profile-email', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para actualizar tu correo.' })
+        try {
+          const attemptKey = `profile-email:${actor.username}`
+          if (!allowAuthAction(attemptKey)) return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente en 15 minutos.' })
+          const { email, password, code } = await readRequestBody(request)
+          const normalized = String(email || '').trim().toLowerCase()
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) || normalized.length > 254) return sendJson(response, 400, { error: 'Ingresá un correo electrónico válido.' })
+          if (!await verifyPassword(String(password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña no es correcta.' })
+          let acceptedStep = null
+          if (actor.totpSecret) {
+            acceptedStep = verifyTotp(decryptTotpSecret(actor.totpSecret), code)
+            if (!acceptFreshTotpStep(actor.username, acceptedStep, actor.totpLastStep)) return sendJson(response, 401, { error: 'El código de autenticación no es válido o ya fue utilizado.' })
+          }
+          const users = await readUsers()
+          if (users.some((user) => user.username !== actor.username && String(user.email || '').toLowerCase() === normalized)) return sendJson(response, 409, { error: 'Ese correo ya está asociado a otra cuenta.' })
+          const user = users.find((item) => item.username === actor.username)
+          user.email = normalized
+          user.mustSetEmail = false
+          if (acceptedStep !== null) user.totpLastStep = acceptedStep
+          await writeData(usuariosFile, users)
+          authActionAttempts.delete(attemptKey)
+          return sendJson(response, 200, { ok: true, email: normalized, user: safeUser(user) })
+        } catch { return sendJson(response, 400, { error: 'No se pudo guardar el correo.' }) }
+      })
+
       use('/api/admin/users/session-history', async (request, response, next) => {
         if (request.method !== 'GET') return next()
         if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar el historial de sesiones.' })
@@ -1653,13 +1834,13 @@ function comunicadosApi() {
       use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
-          const { username, password } = await readRequestBody(request)
-          if (typeof username !== 'string' || username.length > 120 || typeof password !== 'string' || password.length > 1024) return sendJson(response, 400, { error: 'Credenciales inválidas.' })
+          const { username, password, otp } = await readRequestBody(request)
+          if (typeof username !== 'string' || username.length > 254 || typeof password !== 'string' || password.length > 1024) return sendJson(response, 400, { error: 'Credenciales inválidas.' })
           const normalizedUsername = username.trim()
           const ipKey = `ip:${await resolveClientIp(request)}`
-          const accountKey = `account:${normalizedUsername}`
           let users = await readUsers()
-          let user = users.find((item) => item.username === normalizedUsername)
+          let user = users.find((item) => item.username === normalizedUsername || String(item.email || '').toLowerCase() === normalizedUsername.toLowerCase())
+          const accountKey = `account:${user?.username || normalizedUsername}`
           if (user && clearExpiredLockout(user)) await writeData(usuariosFile, users)
           const ipAllowed = allowLogin(ipKey, 60)
           if (!ipAllowed) {
@@ -1691,7 +1872,7 @@ function comunicadosApi() {
           try { valid = await verifyLoginPassword(password, user?.passwordHash) }
           finally { activeLogins-- }
           users = await readUsers()
-          user = users.find((item) => item.username === normalizedUsername)
+          user = users.find((item) => item.username === normalizedUsername || String(item.email || '').toLowerCase() === normalizedUsername.toLowerCase())
           valid = valid && user?.passwordHash === checkedHash
           if (!user) {
             await recordFailedLogin({ username: normalizedUsername, result: 'Credenciales incorrectas' })
@@ -1712,6 +1893,16 @@ function comunicadosApi() {
               return sendJson(response, 423, { error: permanent ? 'Cuenta bloqueada permanentemente tras reincidir en intentos fallidos. Contactá a otro administrador para restablecer el acceso.' : `Se alcanzaron 3 intentos fallidos. Cuenta bloqueada hasta ${new Date(lock.blockedUntil).toLocaleString('es-PY', { timeZone: 'America/Asuncion' })}.` })
             }
             return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
+          }
+
+          if (user.totpSecret) {
+            let acceptedStep = null
+            try { acceptedStep = verifyTotp(decryptTotpSecret(user.totpSecret), otp) } catch { acceptedStep = null }
+            if (!acceptFreshTotpStep(user.username, acceptedStep, user.totpLastStep)) {
+              await recordFailedLogin({ username: normalizedUsername, result: 'Código de autenticación incorrecto' })
+              return sendJson(response, 401, { otpRequired: true, error: otp ? 'El código de autenticación no es válido.' : 'Ingresá el código de 6 dígitos de tu aplicación de autenticación.' })
+            }
+            user.totpLastStep = acceptedStep
           }
 
           user.failedAttempts = 0
@@ -1828,7 +2019,7 @@ function comunicadosApi() {
           const allowedProjects = new Set(['wallet', 'pay', ...(await readCustomModuleIds())])
           if (!Array.isArray(submittedUsers) || submittedUsers.some((user) =>
             typeof user.username !== 'string' || !['administrador', 'agente'].includes(user.role) ||
-            (user.projects !== undefined && (!Array.isArray(user.projects) || user.projects.some((project) => !allowedProjects.has(project)) || (user.role === 'agente' && user.projects.length === 0)))
+            (user.projects !== undefined && (!Array.isArray(user.projects) || user.projects.some((project) => !allowedProjects.has(project))))
           )) throw new Error('Formato inválido')
 
           const updatedUsers = submittedUsers.map((user) => {
@@ -1836,7 +2027,7 @@ function comunicadosApi() {
             const nextUser = {
               ...(previous || {}),
               ...user,
-              projects: Array.isArray(user.projects) ? [...new Set(user.projects)] : previous?.projects || ['wallet', 'pay'],
+              projects: Array.isArray(user.projects) ? [...new Set(user.projects)] : previous?.projects || [],
               failedAttempts: previous?.failedAttempts || 0,
               locked: previous?.locked || false,
               lockoutLevel: previous?.lockoutLevel || 0,
@@ -1844,10 +2035,19 @@ function comunicadosApi() {
               permanentLock: previous?.permanentLock || previous?.blockedByAdmin || false,
               blockedByAdmin: previous?.blockedByAdmin || false,
             }
+            if (!previous) {
+              // New accounts must complete the same email-then-OTP onboarding,
+              // even if a client submits prefilled email or authenticator fields.
+              nextUser.email = ''
+              nextUser.mustSetEmail = true
+              delete nextUser.totpSecret
+              delete nextUser.totpLastStep
+            }
             if (typeof user.password === 'string' && user.password.length >= 8) {
               nextUser.passwordHash = hashPassword(user.password)
               nextUser.mustChangePassword = Boolean(user.mustChangePassword)
             }
+            if (!previous) nextUser.mustChangePassword = true
             delete nextUser.password
             if (!previous && !nextUser.passwordHash) throw new Error('Falta contraseña para el nuevo usuario.')
             return nextUser

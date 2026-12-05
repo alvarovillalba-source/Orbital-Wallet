@@ -791,6 +791,34 @@ main > .faq-section:first-child {
   background: #c91021;
 }
 
+.communication-item-compact { align-items: flex-start; gap: 12px; padding: 13px 15px; }
+.communication-item-compact > span { width: 32px; height: 32px; flex-basis: 32px; font-size: 17px; }
+.communication-item-preview { display: -webkit-box; margin: 0; overflow: hidden; color: inherit; font-size: 14px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.communication-item-details { margin-top: 5px; }
+.communication-item-details summary { width: fit-content; color: #c91021; font-size: 12px; font-weight: 700; cursor: pointer; }
+.communication-item-details[open] summary { margin-bottom: 8px; }
+.communication-item-details .communication-item-message { font-size: 14px; font-weight: 400; }
+.communication-item-compact .communication-item-body { min-width: 0; }
+.communication-item-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.communication-edit,
+.communication-edit-cancel { padding: 8px 12px; border: 1px solid #d8dfe8; border-radius: 7px; color: #334155; background: #f8fafc; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.communication-edit:hover,
+.communication-edit-cancel:hover { border-color: #ed1b2f; color: #c91021; }
+.communication-edit-form { display: grid; gap: 14px; max-width: 820px; margin: 0 auto; padding: 18px; border: 1px solid #d8dfe8; border-radius: 12px; background: #fff; }
+.communication-edit-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.communication-edit-actions .communication-edit-cancel { background: transparent; }
+:root:not([data-theme="light"]) .communication-item-details summary { color: #ff8190; }
+:root:not([data-theme="light"]) .communication-edit,
+:root:not([data-theme="light"]) .communication-edit-cancel,
+:root:not([data-theme="light"]) .communication-edit-form { border-color: #303846; color: #e9edf5; background: #121720; }
+
+@media (max-width: 640px) {
+  .communication-item-compact { gap: 9px; padding: 11px; }
+  .communication-item-actions { gap: 5px; }
+  .communication-item-actions .communication-edit,
+  .communication-item-actions .communication-delete { padding: 7px 8px; }
+}
+
 .admin-page {
   min-height: calc(100vh - 300px);
 }
@@ -2619,6 +2647,24 @@ main > .faq-section:first-child {
   font-size: 12px;
 }
 
+.admin-user-security-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+  margin: 2px 0;
+  color: #aeb9c9;
+  font-size: 12px;
+}
+
+.admin-user-email { overflow-wrap: anywhere; }
+.admin-user-email strong { color: #e2e8f0; }
+.admin-user-factor-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.admin-user-factor-status > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.admin-user-factor-status.is-enabled { color: #8ed5ad; }
+.admin-user-factor-status.is-disabled { color: #aeb9c9; }
+
 .admin-user-locked {
   color: #b42332;
   font-weight: 700;
@@ -2893,6 +2939,16 @@ main > .faq-section:first-child {
 
 .public-login-form button:hover {
   background: #c91021;
+}
+
+.public-login-form .public-otp-back {
+  border: 1px solid #cbd5e1;
+  background: transparent;
+  color: #334155;
+}
+
+.public-login-form .public-otp-back:hover {
+  background: #f1f5f9;
 }
 
 .public-login-error {
@@ -3461,6 +3517,15 @@ footer small {
   color: #f1f4f8;
 }
 
+:root:not([data-theme="light"]) .public-login-form .public-otp-back {
+  border-color: #3a4454;
+  color: #e9edf5;
+}
+
+:root:not([data-theme="light"]) .public-login-form .public-otp-back:hover {
+  background: #202938;
+}
+
 :root:not([data-theme="light"]) .public-login-error {
   color: #ff9ba5;
 }
@@ -3778,6 +3843,8 @@ footer small {
 .admin-user-identity { gap: 5px; }
 .admin-user-identity > strong { color: #f1f4f8; font-size: 15px; line-height: 1.35; }
 .admin-user-identity small { color: #aeb9c9; line-height: 1.45; }
+.admin-user-security-details { color: #aeb9c9; }
+.admin-user-email strong { color: #e2e8f0; }
 .admin-password-form .admin-user-unlocked { color: #8ed5ad; }
 .admin-password-form .admin-user-locked { color: #ff9ba5; }
 
@@ -3812,6 +3879,10 @@ footer small {
 :root[data-theme="light"] .admin-password-form .admin-users-savebar small { color: #64748b; }
 :root[data-theme="light"] .admin-user-identity > strong { color: #172b4d; }
 :root[data-theme="light"] .admin-user-identity small { color: #64748b; }
+:root[data-theme="light"] .admin-user-security-details,
+:root[data-theme="light"] .admin-user-factor-status.is-disabled { color: #64748b; }
+:root[data-theme="light"] .admin-user-email strong { color: #334155; }
+:root[data-theme="light"] .admin-user-factor-status.is-enabled { color: #157347; }
 :root[data-theme="light"] .admin-password-form .admin-user-projects { border-color: #dce3e8; background: #fff; }
 
 @media (max-width: 760px) {
@@ -6472,8 +6543,27 @@ body {
 .pay-report-item dl { display: flex; flex-wrap: wrap; gap: 14px; }
 .pay-report-item dd { margin: 4px 0 0; }
 .brand-color-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.account-security-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 24px; margin-top: 22px; }
+.account-security-card { min-width: 0; padding: 24px; border: 1px solid #d7dee8; border-top: 3px solid #ed1b2f; border-radius: 14px; background: linear-gradient(145deg, #fff, #f8fafc); box-shadow: 0 10px 26px rgba(15, 23, 42, .07); }
+.account-security-card h2 { margin: 0 0 8px; }
+.account-security-card > p { margin: 0; color: #64748b; line-height: 1.55; }
+.account-security-card .visual-content-editor { margin-top: 20px; }
+.account-totp-card .account-totp-qr { margin: 0 auto; }
+.account-totp-expired { display: grid; justify-items: start; gap: 14px; margin-top: 18px; }
+.account-totp-expired p { margin: 0; }
+.account-totp-qr { display: grid; place-items: center; width: min(100%, 280px); min-height: 280px; padding: 12px; border-radius: 10px; background: #fff; }
+.account-totp-qr img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.account-totp-qr span { color: #26354a; }
+.account-totp-countdown { max-width: 42rem; font-size: .92rem; }
+.account-security-page details { margin: 12px 0; }
+.account-security-page details summary { cursor: pointer; font-weight: 650; }
+.account-security-page details code { display: block; margin-top: 10px; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .account-security-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+@media (max-width: 560px) { .account-security-card { padding: 18px; } .account-totp-qr { width: min(100%, 240px); min-height: 240px; } }
+:root:not([data-theme="light"]) .account-security-card { border-color: #303846; border-top-color: #ed1b2f; background: linear-gradient(145deg, #171e29, #111720); box-shadow: 0 12px 28px rgba(0, 0, 0, .2); }
+:root:not([data-theme="light"]) .account-security-card h2 { color: #f1f4f8; }
+:root:not([data-theme="light"]) .account-security-card > p { color: #aeb9c9; }
 @media (max-width: 640px) { .pay-report-fields, .brand-color-fields { grid-template-columns: minmax(0, 1fr); } }
 
 .sim-sign-pill { margin-left:auto; padding:4px 6px; border:1px solid #49464b; border-radius:7px; color:#b5b1b5; background:#333236; font-size:6px; font-style:normal; font-weight:750; white-space:nowrap; }.sim-sign-pill.is-active { border-color:#28573a; color:#62df83; background:#193523; }
 .sim-sign-flow { display:flex; min-height:100%; flex-direction:column; color:#f2eff2; background:#19191a; }.sim-sign-flow .sim-subnav { flex:0 0 48px; justify-content:flex-start; gap:12px; padding:0 17px; font-size:14px; }.sim-sign-flow .sim-subnav button { padding:0; font-size:30px; font-weight:300; }.sim-sign-content { flex:1; padding:17px 18px 20px; }.sim-sign-progress { color:#aaa5aa; font-size:8px; font-weight:750; letter-spacing:.12em; }.sim-sign-emblem { display:grid; width:55px; height:55px; margin:13px 0; place-items:center; border:1px solid #512932; border-radius:17px; color:#f04d55; background:#352126; font-size:32px; }.sim-sign-emblem.is-success { border-color:#28573a; color:#34d369; background:#193523; font-size:38px; font-weight:800; }.sim-sign-content h2 { margin:5px 0 8px; color:#ef493f; background:linear-gradient(100deg,#f14d3e,#e33c70); background-clip:text; -webkit-text-fill-color:transparent; font-size:22px; font-weight:750; line-height:1.15; }.sim-sign-content > p { margin:0 0 18px; color:#aaa6aa; font-size:11px; line-height:1.5; }.sim-sign-section-label { display:block; margin:19px 0 9px; color:#aaa6aa; font-size:8px; font-weight:750; letter-spacing:.08em; }.sim-sign-checks { display:grid; gap:7px; }.sim-sign-checks > div { display:flex; align-items:flex-start; gap:10px; padding:11px; border:1px solid #343336; border-radius:13px; background:#222224; }.sim-sign-checks > div > b { width:20px; flex:0 0 20px; color:#f04d49; font-size:17px; text-align:center; }.sim-sign-checks span { display:grid; gap:4px; }.sim-sign-checks strong { color:#eee; font-size:10px; }.sim-sign-checks small { color:#aaa6aa; font-size:9px; line-height:1.35; }.sim-sign-content .sim-field { margin:19px 0; }.sim-sign-note,.sim-sign-status-card,.sim-sign-prompt { padding:13px; border:1px solid #363538; border-radius:14px; color:#c5c0c4; background:#222224; font-size:10px; line-height:1.4; }.sim-sign-status-card { display:grid; gap:6px; margin-top:18px; }.sim-sign-status-card strong { color:#43d36f; font-size:12px; }.sim-sign-status-card span { color:#aaa6aa; }.sim-sign-prompt { display:grid; justify-items:center; gap:8px; margin-top:26px; padding:24px 12px; text-align:center; }.sim-sign-prompt > span { color:#ef4b4c; font-size:34px; }.sim-sign-prompt strong { color:#eee; font-size:12px; }.sim-sign-prompt small { color:#aaa6aa; font-size:9px; }.sim-sign-footer { flex:0 0 auto; padding:12px 16px 25px; border-top:1px solid #343336; }.sim-sign-footer button { width:100%; min-height:48px; border:0; border-radius:28px; color:#fff; background:linear-gradient(100deg,#ef4b3e,#e33c70); font-size:13px; font-weight:700; }.sim-sign-footer button:disabled { opacity:.45; }
-

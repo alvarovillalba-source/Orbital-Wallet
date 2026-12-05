@@ -6,8 +6,9 @@ stage=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 project=$(cd -- "${1:-$HOME/orbital-wallet}" && pwd)
 cd "$project"
 
-files=(Dockerfile compose.yaml package.json package-lock.json vite.config.js
-  docker/mongo-init.sh server/data-store.js scripts/migrate-mongo.mjs)
+mapfile -d '' files < <(git -C "$stage" ls-files -z -- . \
+  ':!:node_modules' ':!:node_modules/**' ':!:data' ':!:data/**' \
+  ':!:public/document-assets' ':!:public/document-assets/**')
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup="$HOME/orbital-migration-$stamp"
 mkdir -m 700 "$backup"
@@ -57,13 +58,28 @@ rollback() {
 trap rollback ERR
 
 for file in "${files[@]}"; do
-  install -D -m 644 "$stage/$file" "$file"
+  mode=$(stat -c '%a' "$stage/$file")
+  install -D -m "$mode" "$stage/$file" "$file"
 done
 {
   printf '\nORBITAL_MONGO_VOLUME=%s_mongo_%s\n' "$project_name" "$stamp"
   printf 'ORBITAL_MONGO_PASSWORD=%s\n' "$(openssl rand -hex 32)"
   printf 'ORBITAL_MONGO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 32)"
 } >> .env
+
+key_count=$(grep -c '^ORBITAL_TOTP_ENCRYPTION_KEY=' .env || true)
+if (( key_count > 1 )); then
+  echo 'Hay varias entradas ORBITAL_TOTP_ENCRYPTION_KEY en .env; resolvelas antes de migrar.' >&2
+  exit 1
+fi
+totp_key=$(sed -n 's/^ORBITAL_TOTP_ENCRYPTION_KEY=//p' .env)
+if [[ -z $totp_key ]]; then
+  sed -i '/^ORBITAL_TOTP_ENCRYPTION_KEY=/d' .env
+  printf 'ORBITAL_TOTP_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+elif [[ ! $totp_key =~ ^[[:xdigit:]]{64}$ ]]; then
+  echo 'ORBITAL_TOTP_ENCRYPTION_KEY debe contener exactamente 64 caracteres hexadecimales.' >&2
+  exit 1
+fi
 
 compose config --quiet
 mongo_started=1
