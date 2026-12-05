@@ -25,6 +25,9 @@ old_image="orbital-wallet-rollback:$stamp"
 sudo docker tag "$app_image" "$old_image"
 project_name=$(sudo docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$old_app")
 compose() { sudo docker compose --project-name "$project_name" "$@"; }
+old_services=$(sudo docker compose --project-name "$project_name" config --services)
+old_has_proxy=0
+if grep -qx 'proxy' <<< "$old_services"; then old_has_proxy=1; fi
 
 for file in "${files[@]}" .env; do
   if [[ -f $file ]]; then cp --parents -- "$file" "$backup"; fi
@@ -48,7 +51,9 @@ rollback() {
   done
   sudo docker tag "$old_image" "$app_image"
   if [[ $stopped == 1 ]]; then
-    if ! compose up -d --no-build --wait --wait-timeout 90 app proxy; then
+    local -a old_web_services=(app)
+    if [[ $old_has_proxy == 1 ]]; then old_web_services+=(proxy); fi
+    if ! compose up -d --no-build --wait --wait-timeout 90 "${old_web_services[@]}"; then
       echo "Falló el reinicio de la versión anterior. Respaldo: $backup" >&2
     fi
   fi
