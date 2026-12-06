@@ -1064,9 +1064,23 @@ function comunicadosApi() {
         return user && (user.role === 'administrador' || user.projects?.includes('pay'))
       }
 
+      use('/api/wallet/llamadas-audio/archivo', async (request, response, next) => {
+        if (!['GET', 'HEAD'].includes(request.method)) return next()
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a la grabación.' })
+        if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede escuchar y descargar grabaciones.' })
+        const id = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
+        const record = (await readData(walletCallAudiosFile)).find((item) => item.id === id)
+        if (!record || !/^[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|flac)$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+        const mode = new URL(request.url, 'http://localhost').searchParams.get('download') === '1' ? 'attachment' : 'inline'
+        const contentType = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[path.extname(record.fileName).slice(1)]
+        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType, disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD', rangeHeader: request.headers.range || '' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+      })
+
       use('/api/wallet/llamadas-audio', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
-        if (String(request.url || '').split('?')[0] !== '/api/wallet/llamadas-audio') return next()
+        const relativePath = String(request.url || '').split('?')[0]
+        if (relativePath && relativePath !== '/') return next()
         const actor = await currentSessionUser(request)
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a las grabaciones.' })
         if (actor.role !== 'administrador' && !actor.projects?.includes('wallet')) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Wallet.' })
@@ -1122,19 +1136,6 @@ function comunicadosApi() {
           }
           return sendJson(response, 201, record)
         }))
-      })
-
-      use('/api/wallet/llamadas-audio/archivo', async (request, response, next) => {
-        if (!['GET', 'HEAD'].includes(request.method)) return next()
-        const actor = await currentSessionUser(request)
-        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a la grabación.' })
-        if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede escuchar y descargar grabaciones.' })
-        const id = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
-        const record = (await readData(walletCallAudiosFile)).find((item) => item.id === id)
-        if (!record || !/^[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|flac)$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
-        const mode = new URL(request.url, 'http://localhost').searchParams.get('download') === '1' ? 'attachment' : 'inline'
-        const contentType = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[path.extname(record.fileName).slice(1)]
-        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType, disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD', rangeHeader: request.headers.range || '' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
       })
 
       use('/api/pay/caso-imagen', async (request, response, next) => {
