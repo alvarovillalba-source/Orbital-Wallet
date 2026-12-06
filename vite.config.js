@@ -1066,6 +1066,7 @@ function comunicadosApi() {
 
       use('/api/wallet/llamadas-audio', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
+        if (String(request.url || '').split('?')[0] !== '/api/wallet/llamadas-audio') return next()
         const actor = await currentSessionUser(request)
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a las grabaciones.' })
         if (actor.role !== 'administrador' && !actor.projects?.includes('wallet')) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Wallet.' })
