@@ -1104,7 +1104,7 @@ function comunicadosApi() {
         if (declaredType !== 'application/octet-stream' && !audioFormat.mimeTypes.includes(declaredType)) return sendJson(response, 415, { error: 'El tipo del archivo no coincide con su extensión.' })
         const chunks = []; let size = 0; let tooLarge = false
         request.on('data', (chunk) => { size += chunk.length; if (size > 300 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
-        request.on('end', async () => {
+        request.on('end', bindDataContext(async () => {
           if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 300 MB.' })
           if (size < 12) return sendJson(response, 400, { error: 'El archivo de audio está vacío o incompleto.' })
           const bytes = Buffer.concat(chunks)
@@ -1120,7 +1120,7 @@ function comunicadosApi() {
             return sendJson(response, 503, { error: 'No se pudieron guardar los datos de la llamada. Volvé a intentar la carga.' })
           }
           return sendJson(response, 201, record)
-        })
+        }))
       })
 
       use('/api/wallet/llamadas-audio/archivo', async (request, response, next) => {
