@@ -68,6 +68,8 @@ La vista previa de producción también aplica una CSP a la portada, las rutas d
 
 Las solicitudes tienen un límite de 64 MiB (8 KiB en autenticación); la carga de audios de llamadas admite MP3, WAV, M4A, AAC, OGG y FLAC de hasta 300 MB, y el proxy permite hasta 320 MB para esa solicitud. El login aplica límites temporales por cuenta y dirección del cliente, y un máximo de cuatro verificaciones simultáneas. Caddy sobrescribe `X-Orbital-Client-IP` con la dirección de su conexión entrante. La app acepta esa cabecera únicamente cuando la conexión proviene del proxy configurado mediante `ORBITAL_TRUSTED_PROXY_HOST`. Los cambios de contraseña renuevan la sesión actual y revocan las anteriores. Los restablecimientos revocan todas las sesiones del usuario.
 
+Las grabaciones de llamadas se conservan durante tres meses desde la fecha de carga. La aplicación elimina automáticamente los archivos vencidos y sus registros al iniciar y luego una vez al día.
+
 Para comprobar estos controles con datos ficticios en directorios temporales:
 
 ```sh

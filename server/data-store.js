@@ -9,6 +9,7 @@ const datasets = {
   'pay-casos-eliminados': [], 'pay-casos-solicitudes': [],
   'pay-guides': [], notificaciones: [], portales: [], modulos: [],
   'usuarios-sesiones': [], 'usuarios-intentos-acceso': [],
+  'wallet-call-audios': [],
 }
 const caseDatasets = new Set(['pay-cases', 'pay-casos-eliminados', 'pay-casos-solicitudes'])
 const groupFor = (name) => caseDatasets.has(name) ? 'pay-case-records' : name
@@ -76,9 +77,17 @@ export async function checkDataStore() {
 export async function initializeDataStore() {
   if (!usesMongo) return
   connection ??= connectMongo()
-  if (!await mongoCollection(await connection).findOne({ _id: 'migration-v1' })) {
+  const client = await connection
+  const collection = mongoCollection(client)
+  if (!await collection.findOne({ _id: 'migration-v1' })) {
     throw new Error('Ejecutá la migración de datos antes de iniciar Orbital Wallet.')
   }
+  // Create datasets added after the original migration for already-running MongoDB deployments.
+  await collection.updateOne(
+    { _id: 'wallet-call-audios' },
+    { $setOnInsert: { revision: 0, values: { 'wallet-call-audios': { inline: [] } } } },
+    { upsert: true },
+  )
 }
 
 async function readLegacy(file) {

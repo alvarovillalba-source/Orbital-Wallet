@@ -78,6 +78,17 @@ export async function readAsset(namespace, filename) {
   return previous ? fs.readFile(previous) : null
 }
 
+export async function deleteAsset(namespace, filename) {
+  const target = location(namespace, filename)
+  if (usesS3) {
+    const { client, DeleteObjectCommand } = await storage()
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: target.Key }))
+    return
+  }
+  try { await fs.unlink(target.file) }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+}
+
 export function downloadDisposition(mode, filename) {
   const safe = path.basename(filename).replace(/[\r\n"\\]/g, '_').slice(0, 150)
   const ascii = safe.replace(/[^\x20-\x7e]/g, '_')

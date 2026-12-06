@@ -1,4 +1,4 @@
-import { downloadDisposition, readAsset, saveAsset, serveAsset, usesS3 } from './server/asset-store.js'
+import { deleteAsset, downloadDisposition, readAsset, saveAsset, serveAsset, usesS3 } from './server/asset-store.js'
 import { bindDataContext, checkDataStore, DataConflictError, initializeDataStore, readData, withDataContext, writeData, writeDataBatch } from './server/data-store.js'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
@@ -818,6 +818,32 @@ function comunicadosApi() {
       await withDataContext(closeOrphanedUserSessions)
       server.middlewares.use((_request, _response, next) => withDataContext(next))
 
+      const cleanExpiredWalletCallAudios = async () => withDataContext(async () => {
+        const records = await readData(walletCallAudiosFile)
+        if (!Array.isArray(records) || !records.length) return
+        const cutoff = new Date()
+        cutoff.setUTCMonth(cutoff.getUTCMonth() - 3)
+        const deletedIds = new Set()
+        for (const record of records) {
+          const uploadedAt = Date.parse(record?.uploadedAt || '')
+          if (!Number.isFinite(uploadedAt) || uploadedAt >= cutoff.getTime() || !/^[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|flac)$/.test(record.fileName || '')) continue
+          try {
+            await deleteAsset('wallet-call-audios', record.fileName)
+            deletedIds.add(record.id)
+          } catch (error) {
+            console.error('No se pudo eliminar una grabación vencida:', error.name)
+          }
+        }
+        if (deletedIds.size) await writeData(walletCallAudiosFile, records.filter((record) => !deletedIds.has(record.id)))
+      })
+      const runWalletAudioCleanup = () => cleanExpiredWalletCallAudios().catch((error) => {
+        console.error('No se pudieron limpiar las grabaciones vencidas:', error.name)
+      })
+      void runWalletAudioCleanup()
+      const walletAudioCleanupTimer = setInterval(runWalletAudioCleanup, 24 * 60 * 60 * 1000)
+      walletAudioCleanupTimer.unref?.()
+      server.httpServer?.once('close', () => clearInterval(walletAudioCleanupTimer))
+
       const use = (route, handler) => {
         if (typeof route === 'function') {
           handler = route
@@ -1044,8 +1070,8 @@ function comunicadosApi() {
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a las grabaciones.' })
         if (actor.role !== 'administrador' && !actor.projects?.includes('wallet')) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Wallet.' })
         const readRecords = async () => {
-          try { const items = await readData(walletCallAudiosFile); return Array.isArray(items) ? items : [] }
-          catch { return [] }
+          const items = await readData(walletCallAudiosFile)
+          return Array.isArray(items) ? items : []
         }
         if (request.method === 'GET') {
           const records = await readRecords()
@@ -1089,7 +1115,10 @@ function comunicadosApi() {
           const record = { id, name, idNumber, phone, email, fileName, originalName, size, uploadedBy: actor.username, uploadedAt: new Date().toISOString() }
           const records = await readRecords(); records.push(record)
           try { await writeData(walletCallAudiosFile, records) }
-          catch { return sendJson(response, 503, { error: 'El archivo se cargó, pero no se pudo registrar. Contactá a administración.' }) }
+          catch {
+            await deleteAsset('wallet-call-audios', fileName).catch((error) => console.error('No se pudo retirar un audio sin registro:', error.name))
+            return sendJson(response, 503, { error: 'No se pudieron guardar los datos de la llamada. Volvé a intentar la carga.' })
+          }
           return sendJson(response, 201, record)
         })
       })
