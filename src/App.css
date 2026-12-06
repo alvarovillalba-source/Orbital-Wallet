@@ -6564,6 +6564,36 @@ body {
 :root:not([data-theme="light"]) .account-security-card h2 { color: #f1f4f8; }
 :root:not([data-theme="light"]) .account-security-card > p { color: #aeb9c9; }
 @media (max-width: 640px) { .pay-report-fields, .brand-color-fields { grid-template-columns: minmax(0, 1fr); } }
-
 .sim-sign-pill { margin-left:auto; padding:4px 6px; border:1px solid #49464b; border-radius:7px; color:#b5b1b5; background:#333236; font-size:6px; font-style:normal; font-weight:750; white-space:nowrap; }.sim-sign-pill.is-active { border-color:#28573a; color:#62df83; background:#193523; }
 .sim-sign-flow { display:flex; min-height:100%; flex-direction:column; color:#f2eff2; background:#19191a; }.sim-sign-flow .sim-subnav { flex:0 0 48px; justify-content:flex-start; gap:12px; padding:0 17px; font-size:14px; }.sim-sign-flow .sim-subnav button { padding:0; font-size:30px; font-weight:300; }.sim-sign-content { flex:1; padding:17px 18px 20px; }.sim-sign-progress { color:#aaa5aa; font-size:8px; font-weight:750; letter-spacing:.12em; }.sim-sign-emblem { display:grid; width:55px; height:55px; margin:13px 0; place-items:center; border:1px solid #512932; border-radius:17px; color:#f04d55; background:#352126; font-size:32px; }.sim-sign-emblem.is-success { border-color:#28573a; color:#34d369; background:#193523; font-size:38px; font-weight:800; }.sim-sign-content h2 { margin:5px 0 8px; color:#ef493f; background:linear-gradient(100deg,#f14d3e,#e33c70); background-clip:text; -webkit-text-fill-color:transparent; font-size:22px; font-weight:750; line-height:1.15; }.sim-sign-content > p { margin:0 0 18px; color:#aaa6aa; font-size:11px; line-height:1.5; }.sim-sign-section-label { display:block; margin:19px 0 9px; color:#aaa6aa; font-size:8px; font-weight:750; letter-spacing:.08em; }.sim-sign-checks { display:grid; gap:7px; }.sim-sign-checks > div { display:flex; align-items:flex-start; gap:10px; padding:11px; border:1px solid #343336; border-radius:13px; background:#222224; }.sim-sign-checks > div > b { width:20px; flex:0 0 20px; color:#f04d49; font-size:17px; text-align:center; }.sim-sign-checks span { display:grid; gap:4px; }.sim-sign-checks strong { color:#eee; font-size:10px; }.sim-sign-checks small { color:#aaa6aa; font-size:9px; line-height:1.35; }.sim-sign-content .sim-field { margin:19px 0; }.sim-sign-note,.sim-sign-status-card,.sim-sign-prompt { padding:13px; border:1px solid #363538; border-radius:14px; color:#c5c0c4; background:#222224; font-size:10px; line-height:1.4; }.sim-sign-status-card { display:grid; gap:6px; margin-top:18px; }.sim-sign-status-card strong { color:#43d36f; font-size:12px; }.sim-sign-status-card span { color:#aaa6aa; }.sim-sign-prompt { display:grid; justify-items:center; gap:8px; margin-top:26px; padding:24px 12px; text-align:center; }.sim-sign-prompt > span { color:#ef4b4c; font-size:34px; }.sim-sign-prompt strong { color:#eee; font-size:12px; }.sim-sign-prompt small { color:#aaa6aa; font-size:9px; }.sim-sign-footer { flex:0 0 auto; padding:12px 16px 25px; border-top:1px solid #343336; }.sim-sign-footer button { width:100%; min-height:48px; border:0; border-radius:28px; color:#fff; background:linear-gradient(100deg,#ef4b3e,#e33c70); font-size:13px; font-weight:700; }.sim-sign-footer button:disabled { opacity:.45; }
+.wallet-call-audio-panel { max-width: 1120px; margin: 22px auto; }
+.wallet-call-audio-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0; }
+.wallet-call-audio-form label { display: grid; gap: 7px; color: #344155; font-weight: 650; }
+.wallet-call-audio-form input { min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 9px; color: #172033; background: #fff; }
+.wallet-call-audio-form .wallet-audio-file-field { grid-column: 1 / -1; padding: 16px; border: 1px dashed #aab6c7; border-radius: 10px; }
+.wallet-audio-file-field small { color: #64748b; font-weight: 450; }
+.wallet-call-audio-submit { grid-column: 1 / -1; }
+.wallet-call-audio-submit button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 9px; color: white; background: #e31d36; font-weight: 700; cursor: pointer; }
+.wallet-call-audio-submit button:disabled { opacity: .6; cursor: wait; }
+.wallet-call-audio-records { margin-top: 30px; padding-top: 24px; border-top: 1px solid #dbe2ea; }
+.wallet-call-audio-list { display: grid; gap: 14px; }
+.wallet-call-audio-record { padding: 18px; border: 1px solid #dbe2ea; border-radius: 12px; background: #fff; }
+.wallet-call-audio-record-head { display: flex; justify-content: space-between; gap: 12px; }
+.wallet-call-audio-record-head h4 { margin: 0 0 5px; font-size: 1.05rem; }
+.wallet-call-audio-record-head span,.wallet-call-audio-record-head small { color: #64748b; }
+.wallet-call-audio-record dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 17px 0; }
+.wallet-call-audio-record dl div { min-width: 140px; }
+.wallet-call-audio-record dt { color: #64748b; font-size: .8rem; }
+.wallet-call-audio-record dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 600; }
+.wallet-call-audio-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.wallet-call-audio-controls audio { width: min(100%, 480px); }
+.wallet-call-audio-controls a { color: #b51d32; font-weight: 700; }
+.wallet-call-audio-admin-note { margin: 0; color: #64748b; font-size: .9rem; }
+.wallet-audio-entry { display: flex; align-items: center; gap: 14px; max-width: 1120px; margin: 14px auto 22px; padding: 15px 18px; border: 1px solid #dbe2ea; border-radius: 12px; color: inherit; background: #fff; text-decoration: none; }
+.wallet-audio-entry > span { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 10px; color: #cf1e34; background: #fff0f2; }
+.wallet-audio-entry svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.wallet-audio-entry div { display: grid; gap: 4px; flex: 1; }.wallet-audio-entry small { color: #64748b; }
+:root:not([data-theme="light"]) .wallet-call-audio-form label { color: #e2e8f0; }
+:root:not([data-theme="light"]) .wallet-call-audio-form input,.app:not([data-theme="light"]) .wallet-call-audio-record,.app:not([data-theme="light"]) .wallet-audio-entry { border-color: #394557; color: #edf1f7; background: #171e29; }
+:root:not([data-theme="light"]) .wallet-call-audio-records { border-color: #394557; }
+@media (max-width: 640px) { .wallet-call-audio-form { grid-template-columns: 1fr; }.wallet-call-audio-form .wallet-audio-file-field,.wallet-call-audio-submit { grid-column: auto; }.wallet-call-audio-record-head { flex-direction: column; } }

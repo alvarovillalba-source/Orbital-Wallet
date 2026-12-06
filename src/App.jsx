@@ -19,6 +19,7 @@ const loadOrbitalWalletSimulatorPage = () => import("./OrbitalWalletSimulatorPag
 const loadAdminDocumentEditorPage = () => import("./DocumentRichEditor.jsx");
 const loadAdminHtmlDocumentEditorPage = () => import("./HtmlDocumentEditor.jsx");
 const loadAdminStudioPage = () => import("./AdminStudioPage.jsx");
+const loadWalletCallAudiosPage = () => import("./WalletCallAudiosPage.jsx");
 
 const CommunicationEditor = lazy(loadCommunicationEditor);
 const PayGuidePage = lazy(loadPayGuidePage);
@@ -31,6 +32,7 @@ const OrbitalWalletSimulatorPage = lazy(loadOrbitalWalletSimulatorPage);
 const AdminDocumentEditorPage = lazy(loadAdminDocumentEditorPage);
 const AdminHtmlDocumentEditorPage = lazy(loadAdminHtmlDocumentEditorPage);
 const AdminStudioPage = lazy(loadAdminStudioPage);
+const WalletCallAudiosPage = lazy(loadWalletCallAudiosPage);
 
 const lazyRouteLoaders = [
   { matches: (path) => path === "/admin/nuevo" || path === "/admin/pay/comunicados/nuevo", load: loadCommunicationEditor },
@@ -42,6 +44,7 @@ const lazyRouteLoaders = [
   { matches: (path) => path === "/admin/pay/reportes", load: loadPayReportsPage },
   { matches: (path) => path === "/simulador-orbital-wallet-app" || path === "/admin/simulador-orbital-wallet-app", load: loadOrbitalWalletSimulatorPage },
   { matches: (path) => path === "/admin/studio", load: loadAdminStudioPage },
+  { matches: (path) => path === "/wallet/llamadas" || path === "/admin/wallet/llamadas", load: loadWalletCallAudiosPage },
   { matches: (path) => path.startsWith("/admin/documento/"), load: loadAdminDocumentEditorPage },
 ];
 
@@ -916,8 +919,16 @@ function DocumentPage({ document, category, content }) {
               <h1>{document.title}</h1>
             </div>
           </header>
-          {document.originalHtmlUrl || /<html\b/i.test(document.content || "") ? (
+          {/<html\b/i.test(document.content || "") ? (
             <WalletHtmlDocumentFrame html={document.content} htmlUrl={document.originalHtmlUrl} title={document.title} />
+          ) : document.originalHtmlUrl ? (
+            <div className="integrated-document-original">
+              <iframe
+                title={`Documento original: ${document.title}`}
+                src={document.originalHtmlUrl}
+                sandbox="allow-scripts allow-forms allow-downloads allow-modals"
+              />
+            </div>
           ) : document.content ? (
             <div className="integrated-document-content">
               <div dangerouslySetInnerHTML={{ __html: documentoAHtml(document.content) }} />
@@ -1162,6 +1173,7 @@ function ModulePicker({ content, isAdmin = false }) {
       <div className="section-heading"><span className="pay-kicker">{isAdmin ? "CENTRO DE ADMINISTRACIÓN" : "PLATAFORMA ORBITAL"}</span><h1>{isAdmin ? "Elegí un módulo" : "¿A qué módulo querés ingresar?"}</h1><p>{isAdmin ? "Seleccioná el espacio que querés administrar." : "Elegí el espacio de trabajo que necesitás usar."}</p></div>
       <div className={`module-grid${isAdmin ? " admin-home-module-grid" : ""}`}>
         {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.walletModuleIcon || "wallet"} /></span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
+        {projects.includes("wallet") && <a className="module-card" href={isAdmin ? "/admin/wallet/llamadas" : "/wallet/llamadas"}><span className="module-symbol" aria-hidden="true"><PortalIcon name="headphones" /></span><span className="module-tag">LLAMADAS A CLIENTES</span><h2>Grabaciones</h2><p>{isAdmin ? "Escuchá y descargá los audios de llamadas guardados por el equipo." : "Registrá los datos del cliente y guardá el audio de la llamada."}</p><span className="module-cta">{isAdmin ? "Revisar grabaciones" : "Guardar una llamada"} <b>→</b></span></a>}
         {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.payModuleIcon || "card"} /></span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
         {customPortals.filter((portal) => isAdmin || projects.includes(portal.id)).map((portal) => <a className="module-card custom-portal-module" href={`${isAdmin ? "/admin/portal" : "/portal"}/${encodeURIComponent(portal.id)}`} key={portal.id}><span className="module-symbol"><PortalIcon name={portal.brand?.icon || portal.icon || "folder"} /></span><span className="module-tag">PORTAL DE TRABAJO</span><h2>{portal.name}</h2><p>{portal.description || "Espacio de trabajo para organizar contenido, avisos y accesos."}</p><span className="module-cta">{isAdmin ? "Administrar portal" : "Ingresar al portal"} <b>→</b></span></a>)}
         {isAdmin && <section className="module-card create-portal-card"><span className="module-symbol"><PortalIcon name="sparkles" /></span><span className="module-tag">NUEVO ESPACIO</span><h2>Crear un portal</h2><p>Agregá un módulo de trabajo con una estructura inicial como Wallet y Pay.</p>{!showPortalForm ? <button type="button" className="module-cta create-portal-trigger" onClick={() => setShowPortalForm(true)}>Crear portal <b>→</b></button> : <form className="create-portal-form" onSubmit={createPortal}><label>Nombre del portal<input value={portalName} onChange={(event) => setPortalName(event.target.value)} maxLength="80" placeholder="Ej. Orbital Soporte" required /></label><label>Descripción<input value={portalDescription} onChange={(event) => setPortalDescription(event.target.value)} maxLength="240" placeholder="¿Para qué se usará este espacio?" /></label><div><button type="submit" disabled={savingPortal}>{savingPortal ? "Creando…" : "Crear portal"}</button><button type="button" className="create-portal-cancel" onClick={() => { setShowPortalForm(false); setPortalError(""); }}>Cancelar</button></div></form>}{portalError && <p className="create-portal-error" role="alert">{portalError}</p>}</section>}
@@ -3005,6 +3017,17 @@ function AppContent() {
     return <AdminPage key={`${adminContentRevision}:wallet`} adminSection="" comunicados={comunicadosWallet} content={content} onSave={(items) => guardarComunicadosProyecto("wallet", items)} onSaveContent={guardarYActualizarContenido} />;
   }
 
+  if (ruta === "admin/wallet/llamadas") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <WalletCallAudiosPage isAdmin content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+  }
+  if (ruta === "wallet/llamadas") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
+    if (leerRolSesionAdmin() !== AGENT_ROLE || !proyectosUsuario().includes("wallet")) return <AdminAccessRedirect target="/modulos" />;
+    return <WalletCallAudiosPage isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+  }
+
   if (ruta === "admin/simulador-orbital-wallet-app") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
@@ -3197,6 +3220,7 @@ function AppContent() {
       <Header content={content} />
       <main>
         <nav className="pay-nav wallet-module-nav"><a className="module-switch-link" href="/modulos"><span className="navigation-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m0 0 6 6m-6-6 6-6" /></svg></span><span>Volver al selector de módulos</span></a><span>ORBITAL WALLET / PORTALES</span></nav>
+        <a className="wallet-audio-entry" href="/wallet/llamadas"><span><PortalIcon name="headphones" /></span><div><strong>Grabaciones de llamadas</strong><small>Guardar audios WAV y datos de clientes</small></div><b>→</b></a>
         <PortalDirectory project="wallet" />
         <section className="frequent faq-section">
           <div className="section-heading">

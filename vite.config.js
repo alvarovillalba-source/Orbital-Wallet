@@ -26,6 +26,7 @@ const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
 const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const userLoginAttemptsFile = path.resolve(process.cwd(), 'data/usuarios-intentos-acceso.json')
+const walletCallAudiosFile = path.resolve(process.cwd(), 'data/wallet-call-audios.json')
 const authSessions = new Map()
 const pendingTotpSecrets = new Map()
 const authActionAttempts = new Map()
@@ -936,6 +937,7 @@ function comunicadosApi() {
           (pathname === '/api/pay/guias' && ['PUT', 'DELETE'].includes(method))
           || (pathname === '/api/pay/guia-url' && method === 'POST')
           || (pathname === '/api/pay/guia-archivo' && method === 'POST')
+          || (pathname === '/api/wallet/llamadas-audio' && method === 'POST')
           || (pathname === '/api/documentos/importar-individual' && method === 'POST')
         )
         if (endpointConfirmsPassword) return next()
@@ -1035,6 +1037,63 @@ function comunicadosApi() {
         const user = await currentSessionUser(request)
         return user && (user.role === 'administrador' || user.projects?.includes('pay'))
       }
+
+      use('/api/wallet/llamadas-audio', async (request, response, next) => {
+        if (!['GET', 'POST'].includes(request.method)) return next()
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a las grabaciones.' })
+        if (actor.role !== 'administrador' && !actor.projects?.includes('wallet')) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Wallet.' })
+        const readRecords = async () => {
+          try { const items = await readData(walletCallAudiosFile); return Array.isArray(items) ? items : [] }
+          catch { return [] }
+        }
+        if (request.method === 'GET') {
+          const records = await readRecords()
+          return sendJson(response, 200, actor.role === 'administrador' ? records : records.filter((item) => item.uploadedBy === actor.username))
+        }
+        if (actor.role !== 'administrador' && actor.role !== 'agente') return sendJson(response, 403, { error: 'No tenés permiso para guardar grabaciones.' })
+        let details
+        try { details = JSON.parse(decodeURIComponent(String(request.headers['x-call-details'] || ''))) }
+        catch { return sendJson(response, 400, { error: 'Los datos del cliente no son válidos.' }) }
+        const name = String(details.name || '').trim()
+        const idNumber = String(details.idNumber || '').trim()
+        const phone = String(details.phone || '').trim()
+        const email = String(details.email || '').trim()
+        if (!name || !idNumber || !phone || !email || name.length > 160 || idNumber.length > 40 || phone.length > 40 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Completá correctamente los datos del cliente.' })
+        const declaredType = String(request.headers['content-type'] || '').toLowerCase()
+        if (!['application/octet-stream', 'audio/wav', 'audio/wave', 'audio/x-wav', 'audio/vnd.wave'].includes(declaredType)) return sendJson(response, 415, { error: 'El archivo debe ser WAV.' })
+        const chunks = []; let size = 0; let tooLarge = false
+        request.on('data', (chunk) => { size += chunk.length; if (size > 50 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
+        request.on('end', async () => {
+          if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 50 MB.' })
+          if (size < 12) return sendJson(response, 400, { error: 'El archivo WAV está vacío o incompleto.' })
+          const bytes = Buffer.concat(chunks)
+          if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return sendJson(response, 415, { error: 'El contenido del archivo no parece ser un WAV válido.' })
+          const id = randomBytes(16).toString('hex')
+          const fileName = `${id}.wav`
+          if (!await persistUpload(response, 'wallet-call-audios', fileName, bytes)) return
+          let originalName = 'grabacion.wav'
+          try { originalName = decodeURIComponent(String(request.headers['x-file-name'] || 'grabacion.wav').slice(0, 540)) } catch { /* use a safe fallback */ }
+          originalName = path.basename(originalName).replace(/[\r\n]/g, '_').slice(0, 180)
+          const record = { id, name, idNumber, phone, email, fileName, originalName: originalName.toLowerCase().endsWith('.wav') ? originalName : `${originalName}.wav`, size, uploadedBy: actor.username, uploadedAt: new Date().toISOString() }
+          const records = await readRecords(); records.push(record)
+          try { await writeData(walletCallAudiosFile, records) }
+          catch { return sendJson(response, 503, { error: 'El archivo se cargó, pero no se pudo registrar. Contactá a administración.' }) }
+          return sendJson(response, 201, record)
+        })
+      })
+
+      use('/api/wallet/llamadas-audio/archivo', async (request, response, next) => {
+        if (!['GET', 'HEAD'].includes(request.method)) return next()
+        const actor = await currentSessionUser(request)
+        if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a la grabación.' })
+        if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede escuchar y descargar grabaciones.' })
+        const id = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
+        const record = (await readData(walletCallAudiosFile)).find((item) => item.id === id)
+        if (!record || !/^[a-f0-9]{32}\.wav$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+        const mode = new URL(request.url, 'http://localhost').searchParams.get('download') === '1' ? 'attachment' : 'inline'
+        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType: 'audio/wav', disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+      })
 
       use('/api/pay/caso-imagen', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()

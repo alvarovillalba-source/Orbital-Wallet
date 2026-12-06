@@ -8,6 +8,7 @@ const roots = {
   'pay-casos-imagenes': ['data', 'pay-casos-imagenes'],
   'pay-guide-documents': ['data', 'pay-guide-documents'],
   'pay-documents': ['data', 'pay-documents'],
+  'wallet-call-audios': ['data', 'wallet-call-audios'],
 }
 const imageTypes = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
