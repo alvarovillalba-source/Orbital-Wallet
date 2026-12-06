@@ -678,6 +678,7 @@ function Header({ content, username = "" }) {
     || currentPath.startsWith("/admin/identidad-visual/pay/");
   const isWalletModule = !isPayRoute && (isWalletCategory
     || (currentPath === "/" && Boolean(activeUsername))
+    || currentPath === "/wallet/llamadas"
     || currentPath === "/admin/wallet"
     || currentPath === "/admin/contenido"
     || currentPath === "/admin/nuevo"
@@ -3024,8 +3025,7 @@ function AppContent() {
   }
   if (ruta === "wallet/llamadas") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
-    if (leerRolSesionAdmin() !== AGENT_ROLE || !proyectosUsuario().includes("wallet")) return <AdminAccessRedirect target="/modulos" />;
-    return <WalletCallAudiosPage isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    return <WalletCallAudiosPage isAdmin={leerRolSesionAdmin() === ADMIN_ROLE} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/simulador-orbital-wallet-app") {
