@@ -1133,7 +1133,7 @@ function comunicadosApi() {
         if (!record || !/^[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|flac)$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
         const mode = new URL(request.url, 'http://localhost').searchParams.get('download') === '1' ? 'attachment' : 'inline'
         const contentType = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[path.extname(record.fileName).slice(1)]
-        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType, disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType, disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD', rangeHeader: request.headers.range || '' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
       })
 
       use('/api/pay/caso-imagen', async (request, response, next) => {

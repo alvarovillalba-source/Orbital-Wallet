@@ -96,18 +96,51 @@ export function downloadDisposition(mode, filename) {
   return `${mode}; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }
 
-export async function serveAsset(response, namespace, filename, { contentType, disposition, head = false } = {}) {
+function parseByteRange(rangeHeader, size) {
+  if (!rangeHeader) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
+  if (!match || (!match[1] && !match[2])) return { invalid: true }
+  let start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  let end = match[2] && match[1] ? Number(match[2]) : size - 1
+  if (!match[1] && match[2]) end = size - 1
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= size) return { invalid: true }
+  return { start, end: Math.min(end, size - 1) }
+}
+
+function sendUnsatisfiableRange(response, size) {
+  response.statusCode = 416
+  response.setHeader('Content-Range', `bytes */${size}`)
+  response.setHeader('Accept-Ranges', 'bytes')
+  response.end()
+}
+
+export async function serveAsset(response, namespace, filename, { contentType, disposition, head = false, rangeHeader = '' } = {}) {
   const target = location(namespace, filename)
   response.setHeader('Cache-Control', noStore)
   if (usesS3) {
     const { client, HeadObjectCommand, GetObjectCommand, getSignedUrl } = await storage()
     try {
       const object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: target.Key }))
+      const size = Number(object.ContentLength || 0)
+      const range = !head ? parseByteRange(rangeHeader, size) : null
+      if (range?.invalid) return sendUnsatisfiableRange(response, size), true
       if (head) {
         response.setHeader('Content-Type', contentType || object.ContentType || 'application/octet-stream')
         if (object.ContentLength !== undefined) response.setHeader('Content-Length', object.ContentLength)
+        response.setHeader('Accept-Ranges', 'bytes')
         if (disposition) response.setHeader('Content-Disposition', disposition)
         response.end()
+        return true
+      }
+      if (range) {
+        const rangedObject = await client.send(new GetObjectCommand({ Bucket: bucket, Key: target.Key, Range: `bytes=${range.start}-${range.end}` }))
+        response.statusCode = 206
+        response.setHeader('Content-Type', contentType || object.ContentType || 'application/octet-stream')
+        response.setHeader('Accept-Ranges', 'bytes')
+        response.setHeader('Content-Length', rangedObject.ContentLength ?? range.end - range.start + 1)
+        response.setHeader('Content-Range', rangedObject.ContentRange || `bytes ${range.start}-${range.end}/${size}`)
+        if (disposition) response.setHeader('Content-Disposition', disposition)
+        await pipeline(rangedObject.Body, response)
         return true
       }
       const signed = await getSignedUrl(client, new GetObjectCommand({
@@ -125,9 +158,23 @@ export async function serveAsset(response, namespace, filename, { contentType, d
   }
   const previous = await legacyFile(target)
   if (!previous) return false
+  const { size } = await fs.stat(previous)
+  const range = !head ? parseByteRange(rangeHeader, size) : null
+  if (range?.invalid) return sendUnsatisfiableRange(response, size), true
   response.setHeader('Content-Type', contentType || 'application/octet-stream')
+  response.setHeader('Accept-Ranges', 'bytes')
   if (disposition) response.setHeader('Content-Disposition', disposition)
-  if (head) response.end()
-  else await pipeline(createReadStream(previous), response)
+  if (head) {
+    response.setHeader('Content-Length', size)
+    response.end()
+  } else if (range) {
+    response.statusCode = 206
+    response.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+    response.setHeader('Content-Length', range.end - range.start + 1)
+    await pipeline(createReadStream(previous, range), response)
+  } else {
+    response.setHeader('Content-Length', size)
+    await pipeline(createReadStream(previous), response)
+  }
   return true
 }
