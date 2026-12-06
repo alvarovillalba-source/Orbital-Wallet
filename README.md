@@ -66,7 +66,7 @@ El servidor sanitiza los documentos HTML al guardarlos y al leerlos, incluidos l
 
 La vista previa de producción también aplica una CSP a la portada, las rutas de la aplicación y Studio. Los scripts en línea autorizados se identifican por hash a partir del HTML que se sirve. El editor HTML integrado usa el hash del script que comparte con el servidor.
 
-Las solicitudes tienen un límite de 64 MiB (8 KiB en autenticación). El login aplica límites temporales por cuenta y dirección del cliente, y un máximo de cuatro verificaciones simultáneas. Caddy sobrescribe `X-Orbital-Client-IP` con la dirección de su conexión entrante. La app acepta esa cabecera únicamente cuando la conexión proviene del proxy configurado mediante `ORBITAL_TRUSTED_PROXY_HOST`. Los cambios de contraseña renuevan la sesión actual y revocan las anteriores. Los restablecimientos revocan todas las sesiones del usuario.
+Las solicitudes tienen un límite de 64 MiB (8 KiB en autenticación); la carga de audios de llamadas admite MP3, WAV, M4A, AAC, OGG y FLAC de hasta 300 MB, y el proxy permite hasta 320 MB para esa solicitud. El login aplica límites temporales por cuenta y dirección del cliente, y un máximo de cuatro verificaciones simultáneas. Caddy sobrescribe `X-Orbital-Client-IP` con la dirección de su conexión entrante. La app acepta esa cabecera únicamente cuando la conexión proviene del proxy configurado mediante `ORBITAL_TRUSTED_PROXY_HOST`. Los cambios de contraseña renuevan la sesión actual y revocan las anteriores. Los restablecimientos revocan todas las sesiones del usuario.
 
 Para comprobar estos controles con datos ficticios en directorios temporales:
 

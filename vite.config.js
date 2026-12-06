@@ -849,7 +849,7 @@ function comunicadosApi() {
             try { originHost = new URL(origin).host } catch { /* rejected below */ }
             if (originHost !== request.headers.host) return sendJson(response, 403, { error: 'Origen no permitido.' })
           }
-          const limit = pathname.startsWith('/api/auth/') ? 8192 : 64 * 1024 * 1024
+          const limit = pathname.startsWith('/api/auth/') ? 8192 : pathname === '/api/wallet/llamadas-audio' ? 320 * 1024 * 1024 : 64 * 1024 * 1024
           const abort = (status, message) => {
             request.removeAllListeners('data')
             request.removeAllListeners('end')
@@ -1060,22 +1060,33 @@ function comunicadosApi() {
         const phone = String(details.phone || '').trim()
         const email = String(details.email || '').trim()
         if (!name || !idNumber || !phone || !email || name.length > 160 || idNumber.length > 40 || phone.length > 40 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Completá correctamente los datos del cliente.' })
+        let originalName = 'grabacion.wav'
+        try { originalName = decodeURIComponent(String(request.headers['x-file-name'] || 'grabacion.wav').slice(0, 540)) } catch { /* use a safe fallback */ }
+        originalName = path.basename(originalName).replace(/[\r\n]/g, '_').slice(0, 180)
+        const extension = path.extname(originalName).toLowerCase()
+        const audioFormats = {
+          '.mp3': { contentType: 'audio/mpeg', mimeTypes: ['audio/mpeg', 'audio/mp3'], valid: (bytes) => bytes.subarray(0, 3).toString('ascii') === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) },
+          '.wav': { contentType: 'audio/wav', mimeTypes: ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/vnd.wave'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE' },
+          '.m4a': { contentType: 'audio/mp4', mimeTypes: ['audio/mp4', 'audio/x-m4a'], valid: (bytes) => bytes.toString('ascii', 4, 8) === 'ftyp' },
+          '.aac': { contentType: 'audio/aac', mimeTypes: ['audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts'], valid: (bytes) => bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0 },
+          '.ogg': { contentType: 'audio/ogg', mimeTypes: ['audio/ogg', 'application/ogg'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'OggS' },
+          '.flac': { contentType: 'audio/flac', mimeTypes: ['audio/flac', 'audio/x-flac'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'fLaC' },
+        }
+        const audioFormat = audioFormats[extension]
+        if (!audioFormat) return sendJson(response, 415, { error: 'Formato no permitido. Usá MP3, WAV, M4A, AAC, OGG o FLAC.' })
         const declaredType = String(request.headers['content-type'] || '').toLowerCase()
-        if (!['application/octet-stream', 'audio/wav', 'audio/wave', 'audio/x-wav', 'audio/vnd.wave'].includes(declaredType)) return sendJson(response, 415, { error: 'El archivo debe ser WAV.' })
+        if (declaredType !== 'application/octet-stream' && !audioFormat.mimeTypes.includes(declaredType)) return sendJson(response, 415, { error: 'El tipo del archivo no coincide con su extensión.' })
         const chunks = []; let size = 0; let tooLarge = false
-        request.on('data', (chunk) => { size += chunk.length; if (size > 50 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
+        request.on('data', (chunk) => { size += chunk.length; if (size > 300 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
         request.on('end', async () => {
-          if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 50 MB.' })
-          if (size < 12) return sendJson(response, 400, { error: 'El archivo WAV está vacío o incompleto.' })
+          if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 300 MB.' })
+          if (size < 12) return sendJson(response, 400, { error: 'El archivo de audio está vacío o incompleto.' })
           const bytes = Buffer.concat(chunks)
-          if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return sendJson(response, 415, { error: 'El contenido del archivo no parece ser un WAV válido.' })
+          if (!audioFormat.valid(bytes)) return sendJson(response, 415, { error: 'El contenido del archivo no coincide con un audio válido del formato seleccionado.' })
           const id = randomBytes(16).toString('hex')
-          const fileName = `${id}.wav`
+          const fileName = `${id}${extension}`
           if (!await persistUpload(response, 'wallet-call-audios', fileName, bytes)) return
-          let originalName = 'grabacion.wav'
-          try { originalName = decodeURIComponent(String(request.headers['x-file-name'] || 'grabacion.wav').slice(0, 540)) } catch { /* use a safe fallback */ }
-          originalName = path.basename(originalName).replace(/[\r\n]/g, '_').slice(0, 180)
-          const record = { id, name, idNumber, phone, email, fileName, originalName: originalName.toLowerCase().endsWith('.wav') ? originalName : `${originalName}.wav`, size, uploadedBy: actor.username, uploadedAt: new Date().toISOString() }
+          const record = { id, name, idNumber, phone, email, fileName, originalName, size, uploadedBy: actor.username, uploadedAt: new Date().toISOString() }
           const records = await readRecords(); records.push(record)
           try { await writeData(walletCallAudiosFile, records) }
           catch { return sendJson(response, 503, { error: 'El archivo se cargó, pero no se pudo registrar. Contactá a administración.' }) }
@@ -1090,9 +1101,10 @@ function comunicadosApi() {
         if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede escuchar y descargar grabaciones.' })
         const id = new URL(request.url, 'http://localhost').searchParams.get('id') || ''
         const record = (await readData(walletCallAudiosFile)).find((item) => item.id === id)
-        if (!record || !/^[a-f0-9]{32}\.wav$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+        if (!record || !/^[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|flac)$/.test(record.fileName)) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
         const mode = new URL(request.url, 'http://localhost').searchParams.get('download') === '1' ? 'attachment' : 'inline'
-        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType: 'audio/wav', disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
+        const contentType = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[path.extname(record.fileName).slice(1)]
+        if (!await serveAsset(response, 'wallet-call-audios', record.fileName, { contentType, disposition: downloadDisposition(mode, record.originalName), head: request.method === 'HEAD' })) return sendJson(response, 404, { error: 'Grabación no encontrada.' })
       })
 
       use('/api/pay/caso-imagen', async (request, response, next) => {

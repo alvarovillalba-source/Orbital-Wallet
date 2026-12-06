@@ -1,7 +1,7 @@
 {$ORBITAL_DOMAIN} {
 	encode zstd gzip
 	request_body {
-		max_size 64MB
+		max_size 320MB
 	}
 	header {
 		X-Content-Type-Options nosniff
