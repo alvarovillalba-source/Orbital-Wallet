@@ -680,6 +680,8 @@ function Header({ content, username = "" }) {
   const isWalletModule = !isPayRoute && (isWalletCategory
     || (currentPath === "/" && Boolean(activeUsername))
     || currentPath === "/admin/wallet"
+    || currentPath === "/wallet/llamadas"
+    || currentPath === "/admin/wallet/llamadas"
     || currentPath === "/admin/contenido"
     || currentPath === "/admin/nuevo"
     || currentPath === "/admin/historial"
@@ -1678,7 +1680,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     let cancelled = false;
     const loadSecurityHistory = async () => {
       try {
-        const [sessionsResponse, attemptsResponse] = await Promise.all([
+        const [sessionsResponse, attemptsResponse, deletionsResponse] = await Promise.all([
           fetch("/api/admin/users/session-history", { cache: "no-cache" }),
           fetch("/api/admin/users/login-attempts", { cache: "no-cache" }),
           fetch("/api/admin/users/deletion-history", { cache: "no-cache" }),
@@ -3055,8 +3057,9 @@ function AppContent() {
   }
   if (ruta === "wallet/llamadas") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
-    if (leerRolSesionAdmin() !== AGENT_ROLE || !proyectosUsuario().includes("wallet")) return <AdminAccessRedirect target="/modulos" />;
-    return <WalletCallAudiosPage isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    const isAdmin = leerRolSesionAdmin() === ADMIN_ROLE;
+    if (!isAdmin && (leerRolSesionAdmin() !== AGENT_ROLE || !proyectosUsuario().includes("wallet"))) return <AdminAccessRedirect target="/modulos" />;
+    return <WalletCallAudiosPage isAdmin={isAdmin} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/simulador-orbital-wallet-app") {
