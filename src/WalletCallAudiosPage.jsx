@@ -27,8 +27,7 @@ export default function WalletCallAudiosPage({ isAdmin, content, getBrandStyles,
   const submit = async (event) => {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
-      const allowedExtensions = [".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"];
-      if (!file || !allowedExtensions.some((extension) => file.name.toLowerCase().endsWith(extension))) throw new Error("Seleccioná un audio MP3, WAV, M4A, AAC, OGG o FLAC.");
+      if (!file || !file.name.toLowerCase().endsWith(".wav")) throw new Error("Seleccioná una grabación con extensión .wav.");
       const response = await fetch("/api/wallet/llamadas-audio", {
         method: "POST", headers: { "Content-Type": file.type || "audio/wav", "X-Call-Details": encodeURIComponent(JSON.stringify(form)), "X-File-Name": encodeURIComponent(file.name) }, body: file,
       });
@@ -42,15 +41,15 @@ export default function WalletCallAudiosPage({ isAdmin, content, getBrandStyles,
   };
 
   return <div className="app" style={getBrandStyles(content)}><Header content={content} admin={isAdmin} /><main className="admin-page wallet-call-audio-page">
-    <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin/wallet" : "/"}>← Volver a {isAdmin ? "Orbital Wallet" : "Wallet"}</a><span>ORBITAL WALLET / GRABACIONES</span></nav>
+    <nav className="pay-nav"><a className="module-switch-link" href={isAdmin ? "/admin" : "/"}>← Volver a {isAdmin ? "Administración" : "Wallet"}</a><span>ORBITAL WALLET / GRABACIONES</span></nav>
     <section className="admin-form admin-content-form wallet-call-audio-panel">
-      <div className="admin-section-title"><div><span className="pay-kicker">LLAMADAS A CLIENTES</span><h2>Grabaciones de llamadas</h2><p>Guardá el audio junto con los datos de referencia del cliente. Los archivos se conservan por tres meses y luego se eliminan automáticamente.{isAdmin ? " Podés escuchar y descargar todas las grabaciones." : " Las grabaciones quedan disponibles para administración."}</p></div><span className="portal-count">{records.length} {records.length === 1 ? "registro" : "registros"}</span></div>
+      <div className="admin-section-title"><div><span className="pay-kicker">LLAMADAS A CLIENTES</span><h2>Grabaciones de llamadas</h2><p>Guardá el audio WAV junto con los datos de referencia del cliente.{isAdmin ? " Como administrador, podés escuchar y descargar todas las grabaciones." : " Las grabaciones quedan disponibles para administración."}</p></div><span className="portal-count">{records.length} {records.length === 1 ? "registro" : "registros"}</span></div>
       <form className="wallet-call-audio-form" onSubmit={submit}>
         <label>Nombre del cliente<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength="160" autoComplete="name" required /></label>
         <label>Número de cédula<input value={form.idNumber} onChange={(event) => setForm({ ...form, idNumber: event.target.value })} maxLength="40" required /></label>
         <label>Número de celular<input type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} maxLength="40" autoComplete="tel" required /></label>
         <label>Correo electrónico<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} maxLength="254" autoComplete="email" required /></label>
-        <label className="wallet-audio-file-field">Archivo de llamada<input id="wallet-call-audio-file" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,audio/flac" onChange={(event) => setFile(event.target.files?.[0] || null)} required /><small>Formatos MP3, WAV, M4A, AAC, OGG o FLAC · máximo 300 MB{file ? ` · ${file.name} (${formatSize(file.size)})` : ""}</small></label>
+        <label className="wallet-audio-file-field">Archivo de llamada<input id="wallet-call-audio-file" type="file" accept=".wav,audio/wav,audio/x-wav" onChange={(event) => setFile(event.target.files?.[0] || null)} required /><small>Formato WAV · máximo 50 MB{file ? ` · ${file.name} (${formatSize(file.size)})` : ""}</small></label>
         <div className="wallet-call-audio-submit"><button type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar llamada"}</button></div>
       </form>
       {error && <p className="pay-notice" role="alert">{error}</p>}{notice && <p className="pay-notice" role="status">{notice}</p>}

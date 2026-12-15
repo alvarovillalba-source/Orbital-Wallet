@@ -8,7 +8,7 @@ const datasets = {
   usuarios: null, 'pay-casinos': [], 'pay-cases': [],
   'pay-casos-eliminados': [], 'pay-casos-solicitudes': [],
   'pay-guides': [], notificaciones: [], portales: [], modulos: [],
-  'usuarios-sesiones': [], 'usuarios-intentos-acceso': [],
+  'usuarios-sesiones': [], 'usuarios-intentos-acceso': [], 'usuarios-bajas': [],
   'wallet-call-audios': [],
 }
 const caseDatasets = new Set(['pay-cases', 'pay-casos-eliminados', 'pay-casos-solicitudes'])
@@ -86,6 +86,11 @@ export async function initializeDataStore() {
   await collection.updateOne(
     { _id: 'wallet-call-audios' },
     { $setOnInsert: { revision: 0, values: { 'wallet-call-audios': { inline: [] } } } },
+    { upsert: true },
+  )
+  await collection.updateOne(
+    { _id: 'usuarios-bajas' },
+    { $setOnInsert: { revision: 0, values: { 'usuarios-bajas': { inline: [] } } } },
     { upsert: true },
   )
 }

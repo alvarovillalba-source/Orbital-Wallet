@@ -61,6 +61,7 @@ const CONSULTAS_KEY = "orbital-wallet-consultas";
 const COMUNICADOS_KEY = "orbital-wallet-comunicados";
 const ADMIN_USERNAME_KEY = "orbital-wallet-admin-username";
 const ADMIN_USERS_KEY = "orbital-wallet-admin-users";
+const USER_DELETION_REASONS = ["Finalización de la relación laboral.", "Finalización del contrato de prestación de servicios.", "Cambio de empresa o institución.", "Error en el registro del usuario.", "Cuenta creada por error.", "Uso indebido de credenciales.", "Actividad sospechosa en la cuenta.", "Incumplimiento de políticas de seguridad.", "Detección de fraude.", "Incumplimiento de políticas internas.", "Solicitud de baja por parte del administrador.", "Suspensión definitiva por decisión institucional.", "Migración a una nueva cuenta.", "Error de configuración.", "Unificación de cuentas.", "Cuenta de prueba o temporal que ya no se necesita."];
 const ADMIN_SESSION_KEY = "orbital-wallet-admin-session";
 const ADMIN_SESSION_ROLE_KEY = "orbital-wallet-admin-session-role";
 const ADMIN_MUST_CHANGE_PASSWORD_KEY = "orbital-wallet-admin-must-change-password";
@@ -678,7 +679,6 @@ function Header({ content, username = "" }) {
     || currentPath.startsWith("/admin/identidad-visual/pay/");
   const isWalletModule = !isPayRoute && (isWalletCategory
     || (currentPath === "/" && Boolean(activeUsername))
-    || currentPath === "/wallet/llamadas"
     || currentPath === "/admin/wallet"
     || currentPath === "/admin/contenido"
     || currentPath === "/admin/nuevo"
@@ -1630,6 +1630,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [sessionHistoryError, setSessionHistoryError] = useState("");
   const [loginAttemptsHistory, setLoginAttemptsHistory] = useState([]);
   const [loginAttemptsError, setLoginAttemptsError] = useState("");
+  const [userDeletionHistory, setUserDeletionHistory] = useState([]);
+  const [userDeletionHistoryError, setUserDeletionHistoryError] = useState("");
+  const [deletionTarget, setDeletionTarget] = useState(null);
+  const [deletionReason, setDeletionReason] = useState("");
+  const [pendingUserDeletions, setPendingUserDeletions] = useState({});
   const [exportingHistory, setExportingHistory] = useState("");
   const [generatedProjects, setGeneratedProjects] = useState(["wallet", "pay"]);
   const [availablePortals, setAvailablePortals] = useState([]);
@@ -1676,18 +1681,22 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
         const [sessionsResponse, attemptsResponse] = await Promise.all([
           fetch("/api/admin/users/session-history", { cache: "no-cache" }),
           fetch("/api/admin/users/login-attempts", { cache: "no-cache" }),
+          fetch("/api/admin/users/deletion-history", { cache: "no-cache" }),
         ]);
-        const [sessions, attempts] = await Promise.all([
+        const [sessions, attempts, deletions] = await Promise.all([
           parseAdminHistoryResponse(sessionsResponse, "No se pudo cargar el historial de sesiones."),
           parseAdminHistoryResponse(attemptsResponse, "No se pudo cargar el historial de intentos."),
+          parseAdminHistoryResponse(deletionsResponse, "No se pudo cargar el historial de bajas."),
         ]);
         if (!cancelled) {
           setSessionHistory(Array.isArray(sessions) ? sessions : []);
           setSessionHistoryError("");
           setLoginAttemptsHistory(Array.isArray(attempts) ? attempts : []);
           setLoginAttemptsError("");
+          setUserDeletionHistory(Array.isArray(deletions) ? deletions : []);
+          setUserDeletionHistoryError("");
         }
-      } catch (error) { if (!cancelled) { setSessionHistoryError(error.message); setLoginAttemptsError(error.message); } }
+      } catch (error) { if (!cancelled) { setSessionHistoryError(error.message); setLoginAttemptsError(error.message); setUserDeletionHistoryError(error.message); } }
     };
     loadSecurityHistory();
     const timer = window.setInterval(loadSecurityHistory, 15000);
@@ -1700,16 +1709,17 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
 
   const exportSecurityHistory = async (kind, format) => {
     const sessions = kind === "sessions";
+    const deletions = kind === "deletions";
     const columns = sessions
       ? ["Usuario", "Nombre", "Rol", "Ingreso", "Salida", "Estado"]
-      : ["Usuario ingresado", "Fecha y hora", "Resultado", "Tipo de bloqueo", "Bloqueado hasta"];
-    const data = sessions ? sessionHistory : loginAttemptsHistory;
+      : deletions ? ["Usuario eliminado", "Nombre", "Rol", "Fecha y hora", "Motivo", "Administrador"] : ["Usuario ingresado", "Fecha y hora", "Resultado", "Tipo de bloqueo", "Bloqueado hasta"];
+    const data = sessions ? sessionHistory : deletions ? userDeletionHistory : loginAttemptsHistory;
     if (!data.length) return;
     const rows = sessions
       ? data.map((entry) => [entry.username, entry.displayName, entry.role === ADMIN_ROLE ? "Administrador" : "Agente", formatSessionTimestamp(entry.loginAt), formatSessionTimestamp(entry.logoutAt), entry.logoutAt ? (entry.logoutReason || "Cerrada") : "Activa"])
-      : data.map((entry) => [entry.username, formatSessionTimestamp(entry.attemptedAt), entry.result, entry.blockType === "permanente" ? "Permanente" : entry.blockType === "temporal" ? "Temporal" : "—", entry.blockedUntil ? formatSessionTimestamp(entry.blockedUntil) : "—"]);
+      : deletions ? data.map((entry) => [entry.username, entry.displayName || "—", entry.role === ADMIN_ROLE ? "Administrador" : "Agente", formatSessionTimestamp(entry.deletedAt), entry.reason, entry.deletedBy]) : data.map((entry) => [entry.username, formatSessionTimestamp(entry.attemptedAt), entry.result, entry.blockType === "permanente" ? "Permanente" : entry.blockType === "temporal" ? "Temporal" : "—", entry.blockedUntil ? formatSessionTimestamp(entry.blockedUntil) : "—"]);
     const stamp = new Date().toISOString().slice(0, 10);
-    const stem = `orbital-${sessions ? "registro-sesiones" : "intentos-acceso"}-${stamp}`;
+    const stem = `orbital-${sessions ? "registro-sesiones" : deletions ? "registro-bajas-usuarios" : "intentos-acceso"}-${stamp}`;
     if (format === "csv") {
       downloadHistoryCsv(`${stem}.csv`, columns, rows);
       return;
@@ -1720,7 +1730,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       const workbook = new ExcelJS.Workbook();
       workbook.creator = "Orbital Solutions";
       workbook.created = new Date();
-      const worksheet = workbook.addWorksheet(sessions ? "Registro de sesiones" : "Intentos fallidos");
+      const worksheet = workbook.addWorksheet(sessions ? "Registro de sesiones" : deletions ? "Bajas de usuarios" : "Intentos fallidos");
       worksheet.addRow(columns);
       rows.forEach((row) => worksheet.addRow(row));
       worksheet.columns = columns.map((header, index) => ({ header, key: `column${index}`, width: Math.min(42, Math.max(16, header.length + 4)) }));
@@ -1848,13 +1858,14 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     setSavingUserChanges(true);
     setUserChangesMessage("");
     try {
-      const response = await fetch("/api/usuarios", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(adminUsers) });
+      const response = await fetch("/api/usuarios", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ users: adminUsers, deletions: pendingUserDeletions }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudieron guardar los cambios.");
       const savedUsers = result.users || adminUsers;
       setAdminUsers(savedUsers);
       localStorage.setItem(ADMIN_USERS_KEY, JSON.stringify(savedUsers));
       setUserChangesPending(false);
+      setPendingUserDeletions({});
       setUserChangesMessage("Cambios de usuarios guardados.");
       if (savedUsers.find((user) => user.username === sessionUsername)?.role !== ADMIN_ROLE) {
         localStorage.removeItem(ADMIN_SESSION_KEY);
@@ -1930,7 +1941,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const deleteRegisteredUser = (usernameToDelete) => {
     const usuarios = adminUsers;
     const usuario = usuarios.find((item) => item.username === usernameToDelete);
-    if (!usuario || !window.confirm(`¿Eliminar el usuario ${usernameToDelete}?`)) {
+    if (!usuario) {
       return;
     }
 
@@ -1939,9 +1950,20 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
       return;
     }
 
+    setDeletionTarget(usuario);
+    setDeletionReason("");
+  };
+
+  const confirmDeleteRegisteredUser = (event) => {
+    event.preventDefault();
+    if (!deletionTarget || !USER_DELETION_REASONS.includes(deletionReason)) return;
+    const usernameToDelete = deletionTarget.username;
     setAdminUsers((currentUsers) => currentUsers.filter((item) => item.username !== usernameToDelete));
+    setPendingUserDeletions((current) => ({ ...current, [usernameToDelete]: deletionReason }));
     setUserChangesPending(true);
     setUserChangesMessage(`La eliminación de ${usernameToDelete} está pendiente de guardar.`);
+    setDeletionTarget(null);
+    setDeletionReason("");
   };
 
   const publish = (event) => {
@@ -2362,7 +2384,15 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             {loginAttemptsError && <p className="admin-session-history-error" role="alert">{loginAttemptsError}</p>}
             {loginAttemptsHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario ingresado</th><th>Fecha y hora</th><th>Resultado</th><th>Bloqueo</th></tr></thead><tbody>{loginAttemptsHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.username}</td><td>{formatSessionTimestamp(entry.attemptedAt)}</td><td>{entry.result}</td><td>{entry.blockType === "permanente" ? <span className="admin-login-lock-permanent">Permanente</span> : entry.blockType === "temporal" ? <span className="admin-login-lock-temporary">Temporal hasta {formatSessionTimestamp(entry.blockedUntil)}</span> : "—"}</td></tr>)}</tbody></table></div> : !loginAttemptsError && <p className="admin-session-history-empty">Todavía no hay intentos fallidos registrados.</p>}
           </details>
+          <details className="admin-session-history admin-user-deletion-history">
+            <summary className="admin-session-history-heading"><div><h3>Registro de bajas de usuarios</h3><p>Usuarios eliminados, motivo y administrador responsable, en horario de Paraguay.</p></div><span>{userDeletionHistory.length} registros</span></summary>
+            <div className="admin-history-export-bar"><span>Descargá el historial completo ({userDeletionHistory.length} registros).</span><div><button type="button" onClick={() => exportSecurityHistory("deletions", "xlsx")} disabled={!userDeletionHistory.length || Boolean(exportingHistory)}>{exportingHistory === "deletions" ? "Preparando…" : "Exportar Excel"}</button><button type="button" onClick={() => exportSecurityHistory("deletions", "csv")} disabled={!userDeletionHistory.length || Boolean(exportingHistory)}>Exportar CSV</button></div></div>
+            {userDeletionHistoryError && <p className="admin-session-history-error" role="alert">{userDeletionHistoryError}</p>}
+            {userDeletionHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario eliminado</th><th>Rol</th><th>Fecha y hora</th><th>Motivo</th><th>Administrador</th></tr></thead><tbody>{userDeletionHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.displayName || entry.username}<small>{entry.username}</small></td><td>{entry.role === ADMIN_ROLE ? "Administrador" : "Agente"}</td><td>{formatSessionTimestamp(entry.deletedAt)}</td><td>{entry.reason}</td><td>{entry.deletedBy}</td></tr>)}</tbody></table></div> : !userDeletionHistoryError && <p className="admin-session-history-empty">Todavía no hay bajas registradas.</p>}
+          </details>
         </section>}
+
+        {deletionTarget && <div className="pay-confirm-backdrop" role="presentation"><form className="pay-confirm-dialog" onSubmit={confirmDeleteRegisteredUser} role="dialog" aria-modal="true" aria-labelledby="delete-user-title"><span className="pay-kicker">CONFIRMACIÓN ADMINISTRATIVA</span><h2 id="delete-user-title">Eliminar usuario</h2><p>Seleccioná el motivo de baja de <strong>{deletionTarget.username}</strong>. El registro quedará en el historial de administración al guardar los cambios.</p><label>Motivo de eliminación<select value={deletionReason} onChange={(event) => setDeletionReason(event.target.value)} required autoFocus><option value="">Seleccioná un motivo</option>{USER_DELETION_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}</select></label><div className="pay-edit-request-actions"><button type="submit" disabled={!deletionReason}>Continuar con la eliminación</button><button type="button" className="is-secondary" onClick={() => setDeletionTarget(null)}>Cancelar</button></div></form></div>}
 
         {adminSection === "contenido" && <section className="admin-form admin-content-form">
           <div className="admin-section-title">
@@ -3025,7 +3055,8 @@ function AppContent() {
   }
   if (ruta === "wallet/llamadas") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/" />;
-    return <WalletCallAudiosPage isAdmin={leerRolSesionAdmin() === ADMIN_ROLE} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
+    if (leerRolSesionAdmin() !== AGENT_ROLE || !proyectosUsuario().includes("wallet")) return <AdminAccessRedirect target="/modulos" />;
+    return <WalletCallAudiosPage isAdmin={false} content={content} getBrandStyles={getBrandStyles} Header={Header} />;
   }
 
   if (ruta === "admin/simulador-orbital-wallet-app") {

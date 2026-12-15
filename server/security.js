@@ -1,8 +1,10 @@
 import { BlockList, isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
+import { randomUUID } from 'node:crypto'
 import { Agent, fetch } from 'undici'
 import createDOMPurify from 'dompurify'
 import { JSDOM } from 'jsdom'
+import postcss from 'postcss'
 
 const purify = createDOMPurify(new JSDOM('').window)
 export function sanitizeDocument(html) {
@@ -11,6 +13,85 @@ export function sanitizeDocument(html) {
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select', 'base', 'meta', 'link'],
     FORBID_ATTR: ['srcdoc', 'action', 'formaction'],
   })
+}
+
+export function sanitizeDocumentPreservingSrcdoc(html) {
+  const page = new JSDOM(String(html || '')).window.document
+  const safeFrames = new Map()
+  let totalFrameBytes = 0
+  for (const frame of page.querySelectorAll('iframe')) {
+    const source = frame.getAttribute('srcdoc')
+    const frameBytes = Buffer.byteLength(source || '', 'utf8')
+    totalFrameBytes += frameBytes
+    if (source === null || frame.hasAttribute('src') || !source.trim() || frameBytes > 2 * 1024 * 1024 || totalFrameBytes > 8 * 1024 * 1024) {
+      frame.remove()
+      continue
+    }
+
+    const preservedStyles = new Map()
+    const sourceWithStyleTokens = source.replace(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi, (_match, _attributes, css) => {
+      const styleToken = randomUUID()
+      let safeCss = ''
+      try {
+        const stylesheet = postcss.parse(css)
+        stylesheet.walkAtRules(rule => {
+          if (['import', 'namespace', 'charset'].includes(rule.name.toLowerCase())) rule.remove()
+        })
+        stylesheet.walkDecls(declaration => {
+          const value = declaration.value
+          const hasUnsafeUrl = [...value.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].some(([, , url]) => !url.startsWith('#') && !/^data:image\/(?:png|gif|jpe?g|webp);base64,/i.test(url))
+          if (hasUnsafeUrl || /expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:/i.test(value)) declaration.remove()
+        })
+        safeCss = stylesheet.toString()
+      } catch {
+        safeCss = ''
+      }
+      preservedStyles.set(styleToken, { css: safeCss })
+      return `<div data-orbital-style-token="${styleToken}"></div>`
+    })
+    const safeSource = purify.sanitize(sourceWithStyleTokens, {
+      WHOLE_DOCUMENT: true,
+      FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link'],
+      FORBID_ATTR: ['srcdoc', 'action', 'formaction', 'href'],
+    })
+    const sanitizedSource = new JSDOM(safeSource).window.document
+    for (const placeholder of sanitizedSource.querySelectorAll('[data-orbital-style-token]')) {
+      const preserved = preservedStyles.get(placeholder.getAttribute('data-orbital-style-token'))
+      if (!preserved) { placeholder.remove(); continue }
+      const style = sanitizedSource.createElement('style')
+      // Inline style blocks are parsed above; discard source attributes such as nonce or event-like metadata.
+      style.textContent = preserved.css
+      placeholder.replaceWith(style)
+    }
+    const safeSourceWithStyles = '<!doctype html>\n' + sanitizedSource.documentElement.outerHTML
+    const token = randomUUID()
+    const placeholder = page.createElement('div')
+    placeholder.setAttribute('data-orbital-srcdoc-token', token)
+    for (const attribute of [...frame.attributes]) {
+      if (['title', 'class', 'width', 'height', 'style'].includes(attribute.name.toLowerCase())) placeholder.setAttribute(attribute.name, attribute.value)
+    }
+    safeFrames.set(token, safeSourceWithStyles)
+    frame.replaceWith(placeholder)
+  }
+
+  const safeHtml = purify.sanitize(page.documentElement.outerHTML, {
+    WHOLE_DOCUMENT: true,
+    FORBID_TAGS: ['script', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select', 'base', 'meta', 'link'],
+    FORBID_ATTR: ['srcdoc', 'action', 'formaction'],
+  })
+  const sanitizedPage = new JSDOM(safeHtml).window.document
+  for (const placeholder of sanitizedPage.querySelectorAll('[data-orbital-srcdoc-token]')) {
+    const source = safeFrames.get(placeholder.getAttribute('data-orbital-srcdoc-token'))
+    if (!source) { placeholder.remove(); continue }
+    const frame = sanitizedPage.createElement('iframe')
+    for (const attribute of [...placeholder.attributes]) {
+      if (attribute.name !== 'data-orbital-srcdoc-token') frame.setAttribute(attribute.name, attribute.value)
+    }
+    frame.setAttribute('sandbox', '')
+    frame.setAttribute('srcdoc', source)
+    placeholder.replaceWith(frame)
+  }
+  return '<!doctype html>\n' + sanitizedPage.documentElement.outerHTML
 }
 
 const blocked = new BlockList()
@@ -76,4 +157,4 @@ export async function readLimitedText(response, limit = 50 * 1024 * 1024) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export const documentCsp = "sandbox allow-same-origin; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+export const documentCsp = "sandbox allow-same-origin; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"

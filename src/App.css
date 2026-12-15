@@ -2665,6 +2665,7 @@ main > .faq-section:first-child {
 .admin-user-factor-status.is-enabled { color: #8ed5ad; }
 .admin-user-factor-status.is-disabled { color: #aeb9c9; }
 
+
 .admin-user-locked {
   color: #b42332;
   font-weight: 700;

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { sanitizeDocument, validateImportUrl, fetchPublicUrl, readLimitedText, documentCsp } from './server/security.js'
+import { sanitizeDocument, sanitizeDocumentPreservingSrcdoc, validateImportUrl, fetchPublicUrl, readLimitedText, documentCsp } from './server/security.js'
 import { createClientIpResolver } from './server/client-ip.js'
 import { previewContentSecurityPolicy } from './server/content-security-policy.js'
 import fs from 'node:fs'
@@ -26,6 +26,15 @@ const portalsFile = path.resolve(process.cwd(), 'data/portales.json')
 const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const userLoginAttemptsFile = path.resolve(process.cwd(), 'data/usuarios-intentos-acceso.json')
+const userDeletionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-bajas.json')
+const userDeletionReasons = new Set([
+  'Finalización de la relación laboral.', 'Finalización del contrato de prestación de servicios.',
+  'Cambio de empresa o institución.', 'Error en el registro del usuario.', 'Cuenta creada por error.',
+  'Uso indebido de credenciales.', 'Actividad sospechosa en la cuenta.', 'Incumplimiento de políticas de seguridad.',
+  'Detección de fraude.', 'Incumplimiento de políticas internas.', 'Solicitud de baja por parte del administrador.',
+  'Suspensión definitiva por decisión institucional.', 'Migración a una nueva cuenta.', 'Error de configuración.',
+  'Unificación de cuentas.', 'Cuenta de prueba o temporal que ya no se necesita.',
+])
 const walletCallAudiosFile = path.resolve(process.cwd(), 'data/wallet-call-audios.json')
 const authSessions = new Map()
 const pendingTotpSecrets = new Map()
@@ -514,7 +523,7 @@ function documentoHtmlCompleto(content, title) {
 
 async function guardarHtmlImportado(categoryTarget, title, html, preserveHtml = false) {
   const safeFileKey = createHash('sha256').update(`${categoryTarget}:${title}:${html}`).digest('hex').slice(0, 24)
-  const safeHtml = sanitizeDocument(preserveHtml ? String(html) : htmlSoloLectura(html))
+  const safeHtml = preserveHtml ? sanitizeDocumentPreservingSrcdoc(String(html)) : sanitizeDocument(htmlSoloLectura(html))
   await saveAsset('document-assets', `importados/${safeFileKey}.html`, safeHtml, 'text/plain; charset=utf-8')
   return `/document-assets/importados/${safeFileKey}.html`
 }
@@ -942,7 +951,10 @@ function comunicadosApi() {
           const bytes = await readAsset('document-assets', filename)
           if (!bytes) return sendJson(response, 404, { error: 'Documento no encontrado.' })
           response.setHeader('Content-Type', mime)
-          const body = ['.htm', '.html'].includes(extension) ? sanitizeDocument(bytes.toString('utf8')) : bytes
+          const html = bytes.toString('utf8')
+          const body = ['.htm', '.html'].includes(extension)
+            ? (filename.startsWith('importados/') ? sanitizeDocumentPreservingSrcdoc(html) : sanitizeDocument(html))
+            : bytes
           return response.end(request.method === 'HEAD' ? undefined : body)
         }
         const served = await serveAsset(response, 'document-assets', filename, {
@@ -1104,28 +1116,18 @@ function comunicadosApi() {
         let originalName = 'grabacion.wav'
         try { originalName = decodeURIComponent(String(request.headers['x-file-name'] || 'grabacion.wav').slice(0, 540)) } catch { /* use a safe fallback */ }
         originalName = path.basename(originalName).replace(/[\r\n]/g, '_').slice(0, 180)
-        const extension = path.extname(originalName).toLowerCase()
-        const audioFormats = {
-          '.mp3': { contentType: 'audio/mpeg', mimeTypes: ['audio/mpeg', 'audio/mp3'], valid: (bytes) => bytes.subarray(0, 3).toString('ascii') === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) },
-          '.wav': { contentType: 'audio/wav', mimeTypes: ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/vnd.wave'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE' },
-          '.m4a': { contentType: 'audio/mp4', mimeTypes: ['audio/mp4', 'audio/x-m4a'], valid: (bytes) => bytes.toString('ascii', 4, 8) === 'ftyp' },
-          '.aac': { contentType: 'audio/aac', mimeTypes: ['audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts'], valid: (bytes) => bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0 },
-          '.ogg': { contentType: 'audio/ogg', mimeTypes: ['audio/ogg', 'application/ogg'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'OggS' },
-          '.flac': { contentType: 'audio/flac', mimeTypes: ['audio/flac', 'audio/x-flac'], valid: (bytes) => bytes.toString('ascii', 0, 4) === 'fLaC' },
-        }
-        const audioFormat = audioFormats[extension]
-        if (!audioFormat) return sendJson(response, 415, { error: 'Formato no permitido. Usá MP3, WAV, M4A, AAC, OGG o FLAC.' })
+        if (!originalName.toLowerCase().endsWith('.wav')) return sendJson(response, 415, { error: 'Seleccioná un archivo WAV.' })
         const declaredType = String(request.headers['content-type'] || '').toLowerCase()
-        if (declaredType !== 'application/octet-stream' && !audioFormat.mimeTypes.includes(declaredType)) return sendJson(response, 415, { error: 'El tipo del archivo no coincide con su extensión.' })
+        if (!['application/octet-stream', 'audio/wav', 'audio/wave', 'audio/x-wav', 'audio/vnd.wave'].includes(declaredType)) return sendJson(response, 415, { error: 'El archivo debe ser WAV.' })
         const chunks = []; let size = 0; let tooLarge = false
-        request.on('data', (chunk) => { size += chunk.length; if (size > 300 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
+        request.on('data', (chunk) => { size += chunk.length; if (size > 50 * 1024 * 1024) { tooLarge = true; chunks.length = 0 } else if (!tooLarge) chunks.push(chunk) })
         request.on('end', bindDataContext(async () => {
-          if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 300 MB.' })
-          if (size < 12) return sendJson(response, 400, { error: 'El archivo de audio está vacío o incompleto.' })
+          if (tooLarge) return sendJson(response, 413, { error: 'El audio no puede superar los 50 MB.' })
+          if (size < 12) return sendJson(response, 400, { error: 'El archivo WAV está vacío o incompleto.' })
           const bytes = Buffer.concat(chunks)
-          if (!audioFormat.valid(bytes)) return sendJson(response, 415, { error: 'El contenido del archivo no coincide con un audio válido del formato seleccionado.' })
+          if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return sendJson(response, 415, { error: 'El contenido del archivo no parece ser un WAV válido.' })
           const id = randomBytes(16).toString('hex')
-          const fileName = `${id}${extension}`
+          const fileName = `${id}.wav`
           if (!await persistUpload(response, 'wallet-call-audios', fileName, bytes)) return
           const record = { id, name, idNumber, phone, email, fileName, originalName, size, uploadedBy: actor.username, uploadedAt: new Date().toISOString() }
           const records = await readRecords(); records.push(record)
@@ -1933,6 +1935,13 @@ function comunicadosApi() {
         return sendJson(response, 200, (await readUserLoginAttempts()).sort((a, b) => new Date(b.attemptedAt) - new Date(a.attemptedAt)))
       })
 
+      use('/api/admin/users/deletion-history', async (request, response, next) => {
+        if (request.method !== 'GET') return next()
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar el historial de bajas.' })
+        const history = await readData(userDeletionHistoryFile)
+        return sendJson(response, 200, history.sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt)))
+      })
+
       use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
@@ -2116,7 +2125,9 @@ function comunicadosApi() {
         }
         if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
         try {
-          const submittedUsers = await readRequestBody(request)
+          const requestData = await readRequestBody(request)
+          const submittedUsers = Array.isArray(requestData) ? requestData : requestData?.users
+          const deletionReasons = Array.isArray(requestData) ? {} : requestData?.deletions
           const currentUsers = await readUsers()
           const allowedProjects = new Set(['wallet', 'pay', ...(await readCustomModuleIds())])
           if (!Array.isArray(submittedUsers) || submittedUsers.some((user) =>
@@ -2155,11 +2166,24 @@ function comunicadosApi() {
             return nextUser
           })
           if (!updatedUsers.some((user) => user.role === 'administrador')) throw new Error('Debe quedar al menos un administrador.')
+          const removedUsers = currentUsers.filter((user) => !updatedUsers.some((updated) => updated.username === user.username))
+          if (removedUsers.length && (!deletionReasons || removedUsers.some((user) => !userDeletionReasons.has(deletionReasons[user.username])))) {
+            return sendJson(response, 400, { ok: false, error: 'Cada usuario eliminado debe tener un motivo de baja válido.' })
+          }
+          const deletionHistory = removedUsers.length ? await readData(userDeletionHistoryFile) : []
+          const deletionRecords = removedUsers.map((user) => ({
+            id: randomBytes(12).toString('hex'), username: user.username, displayName: user.displayName || user.name || user.username,
+            role: user.role, deletedAt: new Date().toISOString(), reason: deletionReasons[user.username], deletedBy: actor.username,
+          }))
           for (const oldUser of currentUsers) {
             const updated = updatedUsers.find((item) => item.username === oldUser.username)
             if (!updated || oldUser.passwordHash !== updated.passwordHash || oldUser.role !== updated.role || JSON.stringify(oldUser.projects) !== JSON.stringify(updated.projects) || updated.blockedByAdmin || updated.locked) await revokeUserSessions(oldUser.username)
           }
-          await writeData(usuariosFile, updatedUsers)
+          if (deletionRecords.length) {
+            await writeData(userDeletionHistoryFile, [...deletionHistory, ...deletionRecords].slice(-5000))
+            try { await writeData(usuariosFile, updatedUsers) }
+            catch (error) { await writeData(userDeletionHistoryFile, deletionHistory); throw error }
+          } else await writeData(usuariosFile, updatedUsers)
           return sendJson(response, 200, { ok: true, users: updatedUsers.map(safeUser) })
         } catch {
           return sendJson(response, 400, { ok: false, error: 'No se pudieron guardar los usuarios.' })
