@@ -12,7 +12,9 @@ const datasets = {
   'wallet-call-audios': [],
 }
 const caseDatasets = new Set(['pay-cases', 'pay-casos-eliminados', 'pay-casos-solicitudes'])
-const groupFor = (name) => caseDatasets.has(name) ? 'pay-case-records' : name === 'usuarios' || name === 'usuarios-bajas' ? 'user-admin-records' : name
+// Keep existing Mongo dataset IDs stable unless an explicit data migration
+// moves their records. Login must continue reading the original `usuarios` group.
+const groupFor = (name) => caseDatasets.has(name) ? 'pay-case-records' : name
 const revisions = new AsyncLocalStorage()
 export const usesMongo = Boolean(process.env.ORBITAL_MONGO_HOST)
 
