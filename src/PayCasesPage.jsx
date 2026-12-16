@@ -35,22 +35,22 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
   const currencyUsesDecimals = !PAY_CURRENCIES_WITHOUT_DECIMALS.includes(currency);
 
   const addImageAttachments = (incomingFiles) => {
-    const acceptedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+    const acceptedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime"];
     const validFiles = incomingFiles.filter((file) => acceptedTypes.includes(file.type));
-    const oversized = validFiles.some((file) => file.size > 12 * 1024 * 1024);
+    const oversized = validFiles.some((file) => file.size > (file.type.startsWith("video/") ? 50 : 12) * 1024 * 1024);
     const remaining = Math.max(0, 5 - attachments.length);
-    setAttachments((current) => [...current, ...validFiles.filter((file) => file.size <= 12 * 1024 * 1024).slice(0, remaining)]);
+    setAttachments((current) => [...current, ...validFiles.filter((file) => file.size <= (file.type.startsWith("video/") ? 50 : 12) * 1024 * 1024).slice(0, remaining)]);
     if (!validFiles.length) {
-      setMessage("El portapapeles no contiene una imagen compatible. Pegá PNG, JPG, WEBP o GIF.");
+      setMessage("Elegí PNG, JPG, WEBP, GIF, MP4, WEBM o MOV.");
       setMessageError(true);
     } else if (oversized) {
-      setMessage("Cada imagen puede pesar hasta 12 MB.");
+      setMessage("Las imágenes pueden pesar hasta 12 MB y los videos hasta 50 MB.");
       setMessageError(true);
     } else if (validFiles.length > remaining) {
-      setMessage("Podés adjuntar hasta 5 imágenes por registro.");
+      setMessage("Podés adjuntar hasta 5 archivos por registro.");
       setMessageError(true);
     } else {
-      setMessage("Imagen adjunta al registro.");
+      setMessage("Archivo adjunto al registro.");
       setMessageError(false);
     }
   };
@@ -130,11 +130,11 @@ export default function PayCasesPage({ content, getBrandStyles, Header, isAdmin 
           <label>Monto (obligatorio)<input name="amount" type="number" inputMode="decimal" min={currencyUsesDecimals ? "0.01" : "1"} step={currencyUsesDecimals ? "0.01" : "1"} value={amount} onChange={(event) => setAmount(event.target.value)} required placeholder="Ingresá el monto" /></label>
           <label>Moneda<select name="currency" value={currency} onChange={(event) => setCurrency(event.target.value)} required disabled={Boolean(monedaPorCasino(selectedCasino))}><option value="">Elegí una moneda</option>{PAY_CURRENCIES.map(({ code, name }) => <option key={code} value={code}>{code} · {name}</option>)}</select>{monedaPorCasino(selectedCasino) && <small>Moneda predeterminada asignada por administración.</small>}</label>
           <label>Operación<select value={operation} onChange={(event) => setOperation(event.target.value)}><option>Depósito</option><option>Retiro</option></select></label>
-          <div className="pay-case-attachments"><strong>Capturas o imágenes (opcional)</strong><PayImageAttachmentPicker files={attachments} onFiles={addImageAttachments} onRemove={(index) => setAttachments((current) => current.filter((_, fileIndex) => fileIndex !== index))} multiple maxFiles={5} inputId="pay-case-images" /></div>
+          <div className="pay-case-attachments"><strong>Imágenes o videos (opcional)</strong><PayImageAttachmentPicker files={attachments} onFiles={addImageAttachments} onRemove={(index) => setAttachments((current) => current.filter((_, fileIndex) => fileIndex !== index))} multiple maxFiles={5} inputId="pay-case-images" allowVideos /></div>
           {!loading && !activeCasinos.length && <p className="pay-case-empty">Todavía no hay casinos activos. Pedile a un administrador que configure casinos y métodos de pago.</p>}
           {selectedCasino && !methods.length && <p className="pay-case-empty">Este casino aún no tiene métodos de pago configurados por administración.</p>}
           {message && <p className={`pay-notice ${messageError ? "pay-notice-error" : ""}`} role={messageError ? "alert" : "status"}>{message}</p>}
-          <button className="pay-case-submit" type="submit" disabled={saving || uploadingImages || loading || !activeCasinos.length || !methods.length}><span className="pay-case-submit-label">{saving ? (uploadingImages ? "Subiendo imágenes…" : "Guardando…") : "Guardar caso"}</span><span className="pay-case-submit-arrow" aria-hidden="true">→</span></button>
+          <button className="pay-case-submit" type="submit" disabled={saving || uploadingImages || loading || !activeCasinos.length || !methods.length}><span className="pay-case-submit-label">{saving ? (uploadingImages ? "Subiendo archivos…" : "Guardando…") : "Guardar caso"}</span><span className="pay-case-submit-arrow" aria-hidden="true">→</span></button>
         </form>
       </section>
     </main>

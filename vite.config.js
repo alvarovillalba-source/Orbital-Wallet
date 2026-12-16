@@ -1142,13 +1142,13 @@ function comunicadosApi() {
 
       use('/api/pay/caso-imagen', async (request, response, next) => {
         if (!['GET', 'POST'].includes(request.method)) return next()
-        const mimeByExtension = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }
+        const mimeByExtension = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }
         if (request.method === 'GET') {
           if (!(await currentSessionUser(request))) return sendJson(response, 401, { error: 'Iniciá sesión para acceder a la imagen.' })
           const fileName = new URL(request.url, 'http://localhost').searchParams.get('file') || ''
-          if (!/^[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(fileName)) return sendJson(response, 404, { error: 'Imagen no encontrada.' })
+          if (!/^[a-f0-9]{24}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(fileName)) return sendJson(response, 404, { error: 'Adjunto no encontrado.' })
           const contentType = mimeByExtension[fileName.split('.').pop()]
-          if (!await serveAsset(response, 'pay-casos-imagenes', fileName, { contentType })) {
+          if (!await serveAsset(response, 'pay-casos-imagenes', fileName, { contentType, rangeHeader: request.headers.range || '' })) {
             return sendJson(response, 404, { error: 'Imagen no encontrada.' })
           }
           return
@@ -1159,21 +1159,24 @@ function comunicadosApi() {
           'image/jpeg': { extension: 'jpg', valid: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
           'image/webp': { extension: 'webp', valid: (buffer) => buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP' },
           'image/gif': { extension: 'gif', valid: (buffer) => ['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6)) },
+          'video/mp4': { extension: 'mp4', valid: (buffer) => buffer.toString('ascii', 4, 8) === 'ftyp' },
+          'video/webm': { extension: 'webm', valid: (buffer) => buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) },
+          'video/quicktime': { extension: 'mov', valid: (buffer) => buffer.toString('ascii', 4, 8) === 'ftyp' },
         }
         const imageType = mimeTypes[String(request.headers['content-type'] || '').split(';')[0].toLowerCase()]
-        if (!imageType) return sendJson(response, 415, { error: 'Solo se permiten imágenes PNG, JPG, WEBP o GIF.' })
+        if (!imageType) return sendJson(response, 415, { error: 'Solo se permiten imágenes PNG, JPG, WEBP o GIF, y videos MP4, WEBM o MOV.' })
         const chunks = []
         let size = 0
         let tooLarge = false
         request.on('data', (chunk) => {
           size += chunk.length
-          if (size > 12 * 1024 * 1024) { tooLarge = true; chunks.length = 0 }
+          if (size > (imageType.extension === 'mp4' || imageType.extension === 'webm' || imageType.extension === 'mov' ? 50 : 12) * 1024 * 1024) { tooLarge = true; chunks.length = 0 }
           else if (!tooLarge) chunks.push(chunk)
         })
         request.on('end', async () => {
-          if (tooLarge) return sendJson(response, 413, { error: 'Cada imagen puede pesar hasta 12 MB.' })
+          if (tooLarge) return sendJson(response, 413, { error: 'Las imágenes pueden pesar hasta 12 MB y los videos hasta 50 MB.' })
           const image = Buffer.concat(chunks)
-          if (!image.length || !imageType.valid(image)) return sendJson(response, 400, { error: 'El archivo recibido no es una imagen válida.' })
+          if (!image.length || !imageType.valid(image)) return sendJson(response, 400, { error: 'El contenido del archivo no coincide con el formato indicado.' })
           const fileName = `${createHash('sha256').update(image).digest('hex').slice(0, 24)}.${imageType.extension}`
           if (!await persistUpload(response, 'pay-casos-imagenes', fileName, image)) return
           return sendJson(response, 201, { url: `/api/pay/caso-imagen?file=${fileName}`, name: fileName, size, type: mimeByExtension[imageType.extension] })
@@ -1503,7 +1506,7 @@ function comunicadosApi() {
           const manualReason = typeof input?.manualReason === 'string' ? input.manualReason.trim() : ''
           const attachments = input?.attachments === undefined ? [] : input.attachments
           if (!input || typeof input !== 'object') return sendJson(response, 400, { error: 'No se recibieron datos válidos para el caso.' })
-          if (!Array.isArray(attachments) || attachments.length > 5 || attachments.some((file) => !file || typeof file.name !== 'string' || file.name.length > 200 || typeof file.url !== 'string' || !/^\/api\/pay\/caso-imagen\?file=[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(file.url))) return sendJson(response, 400, { error: 'Los adjuntos no son válidos. Podés incluir hasta 5 imágenes cargadas.' })
+          if (!Array.isArray(attachments) || attachments.length > 5 || attachments.some((file) => !file || typeof file.name !== 'string' || file.name.length > 200 || typeof file.url !== 'string' || !/^\/api\/pay\/caso-imagen\?file=[a-f0-9]{24}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(file.url) || !['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'].includes(file.type))) return sendJson(response, 400, { error: 'Los adjuntos no son válidos. Podés incluir hasta 5 imágenes o videos cargados.' })
           if (!['Normal', 'Manual'].includes(registrationType)) return sendJson(response, 400, { error: 'Elegí Registro normal o Registro manual.' })
           if (!['Depósito', 'Retiro'].includes(input.operation)) return sendJson(response, 400, { error: 'Elegí Depósito o Retiro como operación.' })
           if (!validAmount) {
