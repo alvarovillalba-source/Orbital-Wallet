@@ -11,6 +11,7 @@ import { documentoAHtml } from "./documentContent";
 import { DocumentFormattingToolbar } from "./DocumentRichEditor";
 import { useSharedPolling } from "./useSharedPolling";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
+import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables } from "./documentLayout.js";
 
 function ImportedHtmlPreview({ html, title }) {
   const frameRef = useRef(null);
@@ -18,6 +19,7 @@ function ImportedHtmlPreview({ html, title }) {
     try {
       const document = frameRef.current?.contentDocument;
       if (!document) return;
+      normalizeWordDefinitionTables(document);
       const light = window.parent.document.documentElement.dataset.theme === "light";
       document.documentElement.dataset.orbitalTheme = light ? "light" : "dark";
       let themeStyle = document.getElementById("orbital-imported-theme-overrides");
@@ -27,7 +29,7 @@ function ImportedHtmlPreview({ html, title }) {
         document.head.appendChild(themeStyle);
       }
       const widthStyles = `.wrap{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}.content{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}`;
-      themeStyle.textContent = widthStyles + (light ? `:root[data-orbital-theme="light"]{color-scheme:light;--bg:#f0ede7;--panel:#fbfaf7;--panel2:#ece8e1;--line:#d8d1c7;--text:#25364a;--muted:#667589;--soft:#f2e5e7}body{background:#f0ede7!important;color:#25364a!important}.sidebar,aside{background:linear-gradient(180deg,#f7f4ef,#eae5dd)!important;border-color:#d8d1c7!important}.sidebar a{color:#344860!important}.sidebar a:hover,.sidebar a.active{background:#eadfe1!important;color:#922d43!important}.topbar,header.topbar{background:#fbfaf7f2!important;border-color:#d8d1c7!important;color:#52647a!important}.intro,.topic,article,.card,.side-note,.shot,.content-card,section.topic{background:#fff!important;border-color:#d8d1c7!important;color:#25364a!important;box-shadow:0 8px 24px #53473512!important}.intro h1,.topic h1,.topic h2,.topic h3,.topic h4,.content-card h1,.content-card h2,.content-card h3{color:#25364a!important}.intro p,.topic p,.topic li,.content-card,.side-note,footer,figcaption{color:#42546b!important}.note{background:#f7e9e8!important;border-color:#c73350!important;color:#4a3540!important}.toolbar button,.topbar button{background:#fff!important;border-color:#d2c8bd!important;color:#344860!important}.toolbar button.primary,.topbar button.primary{background:#c73350!important;border-color:#c73350!important;color:#fff!important}.content-card th,.content-card td{border-color:#d8d1c7!important}.shot img,.topic img{background:#f1eee8!important}a{color:#a9274c}` : "");
+      themeStyle.textContent = widthStyles + (light ? `:root[data-orbital-theme="light"]{color-scheme:light;--bg:#f0ede7;--panel:#fbfaf7;--panel2:#ece8e1;--line:#d8d1c7;--text:#25364a;--muted:#667589;--soft:#f2e5e7}body{background:#f0ede7!important;color:#25364a!important}.sidebar,aside{background:linear-gradient(180deg,#f7f4ef,#eae5dd)!important;border-color:#d8d1c7!important}.sidebar a{color:#344860!important}.sidebar a:hover,.sidebar a.active{background:#eadfe1!important;color:#922d43!important}.topbar,header.topbar{background:#fbfaf7f2!important;border-color:#d8d1c7!important;color:#52647a!important}.intro,.topic,article,.card,.side-note,.shot,.content-card,section.topic{background:#fff!important;border-color:#d8d1c7!important;color:#25364a!important;box-shadow:0 8px 24px #53473512!important}.intro h1,.topic h1,.topic h2,.topic h3,.topic h4,.content-card h1,.content-card h2,.content-card h3{color:#25364a!important}.intro p,.topic p,.topic li,.content-card,.side-note,footer,figcaption{color:#42546b!important}.note{background:#f7e9e8!important;border-color:#c73350!important;color:#4a3540!important}.toolbar button,.topbar button{background:#fff!important;border-color:#d2c8bd!important;color:#344860!important}.toolbar button.primary,.topbar button.primary{background:#c73350!important;border-color:#c73350!important;color:#fff!important}.content-card th,.content-card td{border-color:#d8d1c7!important}.shot img,.topic img{background:#f1eee8!important}a{color:#a9274c}` : "") + DOCX_LAYOUT_STYLES;
     } catch { /* La vista conserva el documento si el navegador no permite acceder al iframe. */ }
   };
   const sanitizedHtml = String(html || "")

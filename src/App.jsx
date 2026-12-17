@@ -8,6 +8,7 @@ import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
 import QRCode from "qrcode";
 import { TOTP_RESET_REASONS } from "./userSecurity.js";
+import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables } from "./documentLayout.js";
 
 const loadCommunicationEditor = () => import("./CommunicationEditor.jsx");
 const loadPayGuidePage = () => import("./PayGuidePage.jsx");
@@ -845,11 +846,15 @@ function WalletHtmlDocumentFrame({ html, htmlUrl, title }) {
     try {
       const frameDocument = frameRef.current?.contentDocument;
       if (!frameDocument) return;
+      normalizeWordDefinitionTables(frameDocument);
       const light = document.documentElement.dataset.theme === "light";
       frameDocument.documentElement.dataset.orbitalTheme = light ? "light" : "dark";
       let style = frameDocument.getElementById("orbital-reader-width-theme");
       if (!style) { style = frameDocument.createElement("style"); style.id = "orbital-reader-width-theme"; frameDocument.head.appendChild(style); }
       style.textContent = `.wrap{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}.content{width:100%!important;max-width:none!important;padding-left:clamp(20px,3vw,64px)!important;padding-right:clamp(20px,3vw,64px)!important}${light ? `:root[data-orbital-theme="light"]{color-scheme:light;--bg:#f0ede7;--panel:#fbfaf7;--panel2:#ece8e1;--line:#d8d1c7;--text:#25364a;--muted:#667589}body{background:#f0ede7!important;color:#25364a!important}.sidebar,aside{background:linear-gradient(180deg,#f7f4ef,#eae5dd)!important;border-color:#d8d1c7!important}.sidebar a{color:#344860!important}.sidebar a:hover,.sidebar a.active{background:#eadfe1!important;color:#922d43!important}.topbar{background:#fbfaf7f2!important;border-color:#d8d1c7!important;color:#52647a!important}.intro,.topic,article,.card,.side-note,.shot,.content-card,section.topic{background:#fff!important;border-color:#d8d1c7!important;color:#25364a!important;box-shadow:0 8px 24px #53473512!important}.intro h1,.topic h1,.topic h2,.topic h3,.topic h4{color:#25364a!important}.intro p,.topic p,.topic li,.content-card,footer,figcaption{color:#42546b!important}.note{background:#f7e9e8!important;border-color:#c73350!important;color:#4a3540!important}.toolbar button,.topbar button{background:#fff!important;border-color:#d2c8bd!important;color:#344860!important}.toolbar button.primary,.topbar button.primary{background:#c73350!important;color:#fff!important}a{color:#a9274c!important}` : ""}`;
+      let docxStyle = frameDocument.getElementById("orbital-reader-docx-layout");
+      if (!docxStyle) { docxStyle = frameDocument.createElement("style"); docxStyle.id = "orbital-reader-docx-layout"; frameDocument.head.appendChild(docxStyle); }
+      docxStyle.textContent = DOCX_LAYOUT_STYLES;
       // Some legacy uploads contain only unstyled article markup. Give those a
       // readable Orbital fallback while leaving authored guide designs intact.
       let hasAuthoredStyles = false;
