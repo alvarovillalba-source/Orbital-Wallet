@@ -1072,6 +1072,11 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
   const [otp, setOtp] = useState("");
   const [otpRequired, setOtpRequired] = useState(false);
   const [error, setError] = useState("");
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryConfirm, setRecoveryConfirm] = useState("");
 
   const authenticate = async (event) => {
     event.preventDefault();
@@ -1100,6 +1105,33 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
       setError("No se pudo conectar con el servidor de acceso.");
     }
   };
+
+  const recoverPassword = async (event) => {
+    event.preventDefault();
+    if (recoveryPassword !== recoveryConfirm) { setError("Las contraseñas no coinciden."); return; }
+    try {
+      const response = await fetch("/api/auth/recover-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: recoveryEmail.trim(), code: recoveryCode, password: recoveryPassword }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo recuperar la contraseña.");
+      setUsername(recoveryEmail.trim()); setPassword(""); setOtpRequired(false); setOtp(""); setRecovering(false);
+      setRecoveryCode(""); setRecoveryPassword(""); setRecoveryConfirm(""); setError("Contraseña actualizada. Ya podés iniciar sesión con tu correo y la nueva contraseña.");
+    } catch (recoveryError) { setError(recoveryError.message || "No se pudo recuperar la contraseña."); }
+  };
+
+  if (recovering) return (
+    <section className="public-login-section">
+      <div className="section-heading"><h2>Recuperar contraseña</h2><p>Ingresá el correo asociado y el código de 6 dígitos de Google Authenticator.</p></div>
+      <form className="public-login-form" onSubmit={recoverPassword}>
+        <label>Correo electrónico<input type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} autoComplete="email" required /></label>
+        <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
+        <label>Nueva contraseña<input type="password" minLength={8} value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} autoComplete="new-password" required /></label>
+        <label>Confirmar contraseña<input type="password" minLength={8} value={recoveryConfirm} onChange={(event) => setRecoveryConfirm(event.target.value)} autoComplete="new-password" required /></label>
+        {error && <p className="public-login-error" role="alert">{error}</p>}
+        <button type="submit">Actualizar contraseña</button>
+        <button type="button" className="public-otp-back" onClick={() => { setRecovering(false); setError(""); }}>Volver al inicio de sesión</button>
+      </form>
+    </section>
+  );
 
   if (otpRequired) {
     return (
@@ -1138,6 +1170,7 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
         </label>
         {error && <p className="public-login-error" role="alert">{error}</p>}
         <button type="submit">Ingresar</button>
+        <button type="button" className="public-otp-back" onClick={() => { setRecoveryEmail(username.includes("@") ? username : ""); setRecovering(true); setError(""); }}>¿Olvidaste tu contraseña?</button>
       </form>
     </section>
   );
@@ -2181,6 +2214,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             {otpRequired && <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>}
             {authError && <p className="public-login-error" role="alert">{authError}</p>}
             <button type="submit">Ingresar</button>
+            <a className="public-otp-back" href="/">¿Olvidaste tu contraseña?</a>
           </form>
         </main>
       </div>

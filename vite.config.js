@@ -43,6 +43,7 @@ const acceptedTotpSteps = new Map()
 const scryptAsync = promisify(scrypt)
 const loginAttempts = new Map()
 const LOGIN_WINDOW = 15 * 60 * 1000
+const PASSWORD_MAX_AGE = 30 * 24 * 60 * 60 * 1000
 const resolveClientIp = createClientIpResolver(process.env.ORBITAL_TRUSTED_PROXY_HOST)
 let activeLogins = 0
 
@@ -179,6 +180,7 @@ async function readUsers() {
       changed = true
     }
     user.failedAttempts = Number.isInteger(user.failedAttempts) ? user.failedAttempts : 0
+    if (!Number.isFinite(Date.parse(user.passwordChangedAt))) { user.passwordChangedAt = new Date().toISOString(); changed = true }
     const mustSetEmail = !String(user.email || '').trim()
     if (Boolean(user.mustSetEmail) !== mustSetEmail) { user.mustSetEmail = mustSetEmail; changed = true }
     if (!Number.isInteger(user.lockoutLevel) || user.lockoutLevel < 0) { user.lockoutLevel = 0; changed = true }
@@ -917,7 +919,7 @@ function comunicadosApi() {
         const actor = await currentSessionUser(request)
         const isDocumentAsset = pathname.startsWith('/document-assets/')
         const isOrbitalStudioPage = pathname === '/orbital-studio.html'
-        const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password'].includes(pathname)
+        const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password', '/api/auth/recover-password'].includes(pathname)
         if (isOrbitalStudioPage) {
           response.setHeader('Cache-Control', 'private, no-store')
           if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
@@ -2019,6 +2021,8 @@ function comunicadosApi() {
             user.totpLastStep = acceptedStep
           }
 
+          if (Date.now() - Date.parse(user.passwordChangedAt) >= PASSWORD_MAX_AGE) user.mustChangePassword = true
+
           user.failedAttempts = 0
           user.locked = false
           user.lockedUntil = null
@@ -2042,6 +2046,34 @@ function comunicadosApi() {
         return sendJson(response, 200, { ok: true })
       })
 
+      use('/api/auth/recover-password', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        try {
+          const { email, code, password } = await readRequestBody(request)
+          const normalizedEmail = String(email || '').trim().toLowerCase()
+          const attemptKey = `recover-password:${normalizedEmail || 'empty'}`
+          if (!allowAuthAction(attemptKey)) return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente en 15 minutos.' })
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254 || typeof password !== 'string' || password.trim().length < 8 || password.length > 1024) return sendJson(response, 400, { error: 'Revisá el correo y usá una contraseña de entre 8 y 1024 caracteres.' })
+          const users = await readUsers()
+          const user = users.find((item) => String(item.email || '').trim().toLowerCase() === normalizedEmail && ['administrador', 'agente'].includes(item.role))
+          if (!user?.totpSecret) return sendJson(response, 401, { error: 'No se pudo validar la cuenta o el código de autenticación.' })
+          let acceptedStep = null
+          try { acceptedStep = verifyTotp(decryptTotpSecret(user.totpSecret), code) } catch { acceptedStep = null }
+          if (!acceptFreshTotpStep(user.username, acceptedStep, user.totpLastStep)) return sendJson(response, 401, { error: 'No se pudo validar la cuenta o el código de autenticación.' })
+          user.passwordHash = hashPassword(password.trim())
+          user.passwordChangedAt = new Date().toISOString()
+          user.totpLastStep = acceptedStep
+          user.mustChangePassword = false
+          user.failedAttempts = 0
+          user.locked = false
+          user.lockedUntil = null
+          await writeData(usuariosFile, users)
+          await revokeUserSessions(user.username)
+          authActionAttempts.delete(attemptKey)
+          return sendJson(response, 200, { ok: true })
+        } catch { return sendJson(response, 400, { error: 'No se pudo procesar la recuperación.' }) }
+      })
+
       use('/api/auth/change-password', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         const actor = await currentSessionUser(request)
@@ -2053,6 +2085,7 @@ function comunicadosApi() {
           const users = await readUsers()
           const user = users.find((item) => item.username === actor.username)
           user.passwordHash = hashPassword(password.trim())
+          user.passwordChangedAt = new Date().toISOString()
           user.mustChangePassword = false
           user.failedAttempts = 0
           user.locked = false
@@ -2076,6 +2109,7 @@ function comunicadosApi() {
           const user = users.find((item) => item.username === username)
           if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
           user.passwordHash = hashPassword(password)
+          user.passwordChangedAt = new Date().toISOString()
           user.failedAttempts = 0
           user.locked = false
           user.lockoutLevel = 0
