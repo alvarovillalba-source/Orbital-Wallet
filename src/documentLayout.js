@@ -1,5 +1,11 @@
 export function normalizeWordDefinitionTables(document) {
   if (!document?.querySelectorAll) return;
+  const recommendationTables = new Set();
+  document.querySelectorAll("h1,h2,h3,h4").forEach((heading) => {
+    if (!/cómo sugerimos al cliente evitar caer en estos escenarios/i.test(heading.textContent)) return;
+    const section = heading.closest("section,article,.topic,.card") || heading.parentElement;
+    section?.querySelectorAll("table").forEach((table) => recommendationTables.add(table));
+  });
   document.querySelectorAll(".docx-definition-list:not(ul)").forEach((legacyList) => {
     const list = document.createElement("ul");
     list.className = "docx-definition-list";
@@ -31,9 +37,11 @@ export function normalizeWordDefinitionTables(document) {
       .filter((cells) => cells.length >= 2);
     const headerLabels = /^(tipo|tipos|descripci[oó]n|detalle|escenario|observaci[oó]n|modalidad|fraude)$/i;
     if (rows[0]?.every((cell) => cell.tagName === "TH" || headerLabels.test(cell.textContent.trim()))) rows.shift();
-    const definitionLike = rows.length >= 2
+    const validRows = rows.length >= 2
       && rows.every((cells) => cells.length <= 6 && cells[0].textContent.trim().length > 0 && cells[0].textContent.trim().length <= 100)
-      && rows.some((cells) => cells.slice(1).some((cell) => cell.textContent.trim().length >= 85));
+      && rows.every((cells) => cells.slice(1).some((cell) => cell.textContent.trim() || cell.querySelector("img")));
+    const definitionLike = validRows && (recommendationTables.has(table)
+      || rows.some((cells) => cells.slice(1).some((cell) => cell.textContent.trim().length >= 85)));
     if (!definitionLike) return;
 
     const list = document.createElement("ul");

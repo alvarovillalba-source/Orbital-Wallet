@@ -213,11 +213,14 @@ async function readFile(file){
  throw new Error('Formato no compatible: .'+e);
 }
 function normalizeDocxDefinitionTables(doc){
+ const recommendationTables=new Set();
+ doc.querySelectorAll('h1,h2,h3,h4').forEach(heading=>{if(!/cómo sugerimos al cliente evitar caer en estos escenarios/i.test(heading.textContent))return;const section=heading.closest('section,article,.topic,.card')||heading.parentElement;section?.querySelectorAll('table').forEach(table=>recommendationTables.add(table));});
  doc.querySelectorAll('table').forEach(table=>{
   const usable=Array.from(table.rows).map(row=>Array.from(row.cells).filter(cell=>cell.textContent.trim()||cell.querySelector('img'))).filter(cells=>cells.length>=2);
   const headerLabels=/^(tipo|tipos|descripci[oó]n|detalle|escenario|observaci[oó]n|modalidad|fraude)$/i;
   if(usable[0]?.every(cell=>cell.tagName==='TH'||headerLabels.test(cell.textContent.trim())))usable.shift();
-  const definitionLike=usable.length>=2&&usable.every(cells=>cells.length<=6&&cells[0].textContent.trim().length>0&&cells[0].textContent.trim().length<=100)&&usable.some(cells=>cells.slice(1).some(cell=>cell.textContent.trim().length>=85));
+  const validRows=usable.length>=2&&usable.every(cells=>cells.length<=6&&cells[0].textContent.trim().length>0&&cells[0].textContent.trim().length<=100)&&usable.every(cells=>cells.slice(1).some(cell=>cell.textContent.trim()||cell.querySelector('img')));
+  const definitionLike=validRows&&(recommendationTables.has(table)||usable.some(cells=>cells.slice(1).some(cell=>cell.textContent.trim().length>=85)));
   if(!definitionLike)return;
   const list=doc.createElement('ul');list.className='docx-definition-list';list.setAttribute('style','display:block;margin:8px 0 14px;padding-left:26px;list-style:disc;');
   usable.forEach(cells=>{
