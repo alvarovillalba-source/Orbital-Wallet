@@ -214,9 +214,10 @@ async function readFile(file){
 }
 function normalizeDocxDefinitionTables(doc){
  doc.querySelectorAll('table').forEach(table=>{
-  if(table.querySelector('th'))return;
-  const usable=Array.from(table.rows).map(row=>Array.from(row.cells).filter(cell=>cell.tagName==='TD')).filter(cells=>cells.length>=2&&cells.some(cell=>cell.textContent.trim()));
-  const definitionLike=usable.length>=2&&usable.every(cells=>cells.length<=3&&cells[0].textContent.trim().length>0&&cells[0].textContent.trim().length<=90)&&usable.some(cells=>cells.slice(1).some(cell=>cell.textContent.trim().length>=85));
+  const usable=Array.from(table.rows).map(row=>Array.from(row.cells).filter(cell=>cell.textContent.trim()||cell.querySelector('img'))).filter(cells=>cells.length>=2);
+  const headerLabels=/^(tipo|tipos|descripci[oó]n|detalle|escenario|observaci[oó]n|modalidad|fraude)$/i;
+  if(usable[0]?.every(cell=>cell.tagName==='TH'||headerLabels.test(cell.textContent.trim())))usable.shift();
+  const definitionLike=usable.length>=2&&usable.every(cells=>cells.length<=6&&cells[0].textContent.trim().length>0&&cells[0].textContent.trim().length<=100)&&usable.some(cells=>cells.slice(1).some(cell=>cell.textContent.trim().length>=85));
   if(!definitionLike)return;
   const list=doc.createElement('div');list.className='docx-definition-list';list.setAttribute('style','display:grid;gap:10px;margin:14px 0 18px;');
   usable.forEach(cells=>{

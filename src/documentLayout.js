@@ -1,12 +1,14 @@
 export function normalizeWordDefinitionTables(document) {
   if (!document?.querySelectorAll) return;
   document.querySelectorAll("table").forEach((table) => {
-    if (table.dataset.orbitalDefinitionLayout === "true" || table.querySelector("th")) return;
+    if (table.dataset.orbitalDefinitionLayout === "true") return;
     const rows = Array.from(table.rows)
-      .map((row) => Array.from(row.cells).filter((cell) => cell.tagName === "TD"))
-      .filter((cells) => cells.length >= 2 && cells.some((cell) => cell.textContent.trim()));
+      .map((row) => Array.from(row.cells).filter((cell) => cell.textContent.trim() || cell.querySelector("img")))
+      .filter((cells) => cells.length >= 2);
+    const headerLabels = /^(tipo|tipos|descripci[oó]n|detalle|escenario|observaci[oó]n|modalidad|fraude)$/i;
+    if (rows[0]?.every((cell) => cell.tagName === "TH" || headerLabels.test(cell.textContent.trim()))) rows.shift();
     const definitionLike = rows.length >= 2
-      && rows.every((cells) => cells.length <= 3 && cells[0].textContent.trim().length > 0 && cells[0].textContent.trim().length <= 90)
+      && rows.every((cells) => cells.length <= 6 && cells[0].textContent.trim().length > 0 && cells[0].textContent.trim().length <= 100)
       && rows.some((cells) => cells.slice(1).some((cell) => cell.textContent.trim().length >= 85));
     if (!definitionLike) return;
 
