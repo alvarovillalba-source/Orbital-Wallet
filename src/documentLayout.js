@@ -70,6 +70,8 @@ export function normalizeWordDefinitionTables(document) {
 }
 
 export const DOCX_LAYOUT_STYLES = `
+.list-item{display:block!important;position:relative;padding-left:1.55em!important;margin:9px 0!important;overflow-wrap:anywhere}
+.list-item::before{content:"•";position:absolute;left:.3em;top:0;color:#e05276;font-weight:800}
 .docx-definition-list{display:block;margin:8px 0 14px;padding-left:26px;list-style:disc}
 .docx-definition-list li{display:list-item;margin:0 0 7px;padding:0;color:#e5d8df;line-height:1.65;overflow-wrap:anywhere}
 .docx-definition-list li strong{color:#f0b1c4;font-weight:750}
