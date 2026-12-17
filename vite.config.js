@@ -10,6 +10,7 @@ import { previewContentSecurityPolicy } from './server/content-security-policy.j
 import fs from 'node:fs'
 import path from 'node:path'
 import TurndownService from 'turndown'
+import { marked } from 'marked'
 import { PAY_CURRENCY_CODES, PAY_CURRENCIES_WITHOUT_DECIMALS } from './src/payCurrencies.js'
 import { TOTP_RESET_REASONS } from './src/userSecurity.js'
 
@@ -1710,7 +1711,7 @@ function comunicadosApi() {
             const url = String(input.url).trim()
             if (!/^https:\/\//i.test(url) || url.length > 4000) return sendJson(response, 400, { error: 'La URL debe comenzar con https://.' })
             const imported = await importarTextoDocumento(url, title)
-            content = imported.content
+            content = marked.parse(imported.content)
             sourceUrl = url
           } else {
             const raw = String(input.content || '')
@@ -1724,8 +1725,22 @@ function comunicadosApi() {
           }
           content = documentoHtmlCompleto(content, title)
           input.originalHtmlUrl = await guardarHtmlImportado(category.target, title, content, Boolean(input.preserveHtml))
-          const document = { icon: '📄', title, url: sourceUrl, content, ...(input.originalHtmlUrl ? { originalHtmlUrl: input.originalHtmlUrl } : {}) }
-          category.documents = [...(category.documents || []), document]
+          const documents = category.documents || []
+          const documentSlug = slugifyDocumentTitle(title)
+          const existingIndex = documents.findIndex((item) => slugifyDocumentTitle(item.title || '') === documentSlug)
+          const existing = existingIndex >= 0 ? documents[existingIndex] : null
+          const document = {
+            ...(existing || {}),
+            id: existing?.id || randomBytes(16).toString('hex'),
+            icon: existing?.icon || '📄',
+            title,
+            url: sourceUrl,
+            content,
+            ...(input.originalHtmlUrl ? { originalHtmlUrl: input.originalHtmlUrl } : {}),
+          }
+          category.documents = existingIndex >= 0
+            ? documents.filter((item, index) => index === existingIndex || slugifyDocumentTitle(item.title || '') !== documentSlug).map((item, index) => index === existingIndex ? document : item)
+            : [...documents, document]
           await writeData(configFile, config)
           await recordWalletDocumentChanges(previousConfig, config, actor)
           response.setHeader('Content-Type', 'application/json')
