@@ -1,5 +1,29 @@
 export function normalizeWordDefinitionTables(document) {
   if (!document?.querySelectorAll) return;
+  document.querySelectorAll(".docx-definition-list:not(ul)").forEach((legacyList) => {
+    const list = document.createElement("ul");
+    list.className = "docx-definition-list";
+    Array.from(legacyList.querySelectorAll(".docx-definition-item")).forEach((legacyItem) => {
+      const term = legacyItem.querySelector(".docx-definition-term");
+      const description = legacyItem.querySelector(".docx-definition-description");
+      if (!term || !description) return;
+      const item = document.createElement("li");
+      const label = document.createElement("strong");
+      label.textContent = `${term.textContent.trim()}: `;
+      item.appendChild(label);
+      Array.from(description.childNodes).forEach((node) => {
+        if (node.nodeType === 3 && !node.textContent.trim()) return;
+        if (node.nodeType === 1 && node.tagName === "P") {
+          Array.from(node.childNodes).forEach((child) => item.appendChild(child.cloneNode(true)));
+          item.appendChild(document.createTextNode(" "));
+          return;
+        }
+        if (node.nodeType !== 1 || node.textContent.trim() || node.querySelector("img")) item.appendChild(node.cloneNode(true));
+      });
+      list.appendChild(item);
+    });
+    if (list.children.length) legacyList.replaceWith(list);
+  });
   document.querySelectorAll("table").forEach((table) => {
     if (table.dataset.orbitalDefinitionLayout === "true") return;
     const rows = Array.from(table.rows)
