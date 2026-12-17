@@ -12,22 +12,24 @@ export function normalizeWordDefinitionTables(document) {
       && rows.some((cells) => cells.slice(1).some((cell) => cell.textContent.trim().length >= 85));
     if (!definitionLike) return;
 
-    const list = document.createElement("div");
+    const list = document.createElement("ul");
     list.className = "docx-definition-list";
     rows.forEach((cells) => {
-      const item = document.createElement("article");
-      item.className = "docx-definition-item";
-      const term = document.createElement("div");
-      term.className = "docx-definition-term";
-      term.textContent = cells[0].textContent.trim();
-      const description = document.createElement("div");
-      description.className = "docx-definition-description";
+      const item = document.createElement("li");
+      const term = document.createElement("strong");
+      term.textContent = `${cells[0].textContent.trim()}: `;
+      item.appendChild(term);
       cells.slice(1).forEach((cell) => {
         Array.from(cell.childNodes).forEach((node) => {
-          if (node.nodeType !== 1 || node.textContent.trim() || node.querySelector("img")) description.appendChild(node.cloneNode(true));
+          if (node.nodeType === 3 && !node.textContent.trim()) return;
+          if (node.nodeType === 1 && node.tagName === "P") {
+            Array.from(node.childNodes).forEach((child) => item.appendChild(child.cloneNode(true)));
+            item.appendChild(document.createTextNode(" "));
+            return;
+          }
+          if (node.nodeType !== 1 || node.textContent.trim() || node.querySelector("img")) item.appendChild(node.cloneNode(true));
         });
       });
-      item.append(term, description);
       list.appendChild(item);
     });
     table.dataset.orbitalDefinitionLayout = "true";
@@ -36,14 +38,9 @@ export function normalizeWordDefinitionTables(document) {
 }
 
 export const DOCX_LAYOUT_STYLES = `
-.docx-definition-list{display:grid;gap:10px;margin:14px 0 18px}
-.docx-definition-item{display:grid;grid-template-columns:minmax(min(34%,170px),.33fr) minmax(0,1fr);align-items:start;gap:14px;padding:12px 14px;border:1px solid #49303f;border-radius:10px;background:#211822}
-.docx-definition-term{min-width:0;color:#f0b1c4;font-weight:750;line-height:1.5;overflow-wrap:anywhere}
-.docx-definition-description{min-width:0;color:#e5d8df;line-height:1.65;overflow-wrap:anywhere}
-.docx-definition-description p{margin:0 0 7px!important}
-.docx-definition-description p:last-child{margin-bottom:0!important}
-:root[data-orbital-theme="light"] .docx-definition-item{border-color:#d8d1c7;background:#fff}
-:root[data-orbital-theme="light"] .docx-definition-term{color:#8d2034}
-:root[data-orbital-theme="light"] .docx-definition-description{color:#42546b}
-@media(max-width:600px){.docx-definition-item{grid-template-columns:minmax(0,1fr);gap:5px;padding:11px}}
+.docx-definition-list{display:block;margin:8px 0 14px;padding-left:26px;list-style:disc}
+.docx-definition-list li{display:list-item;margin:0 0 7px;padding:0;color:#e5d8df;line-height:1.65;overflow-wrap:anywhere}
+.docx-definition-list li strong{color:#f0b1c4;font-weight:750}
+:root[data-orbital-theme="light"] .docx-definition-list li{color:#42546b}
+:root[data-orbital-theme="light"] .docx-definition-list li strong{color:#8d2034}
 `;

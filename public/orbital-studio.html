@@ -219,15 +219,12 @@ function normalizeDocxDefinitionTables(doc){
   if(usable[0]?.every(cell=>cell.tagName==='TH'||headerLabels.test(cell.textContent.trim())))usable.shift();
   const definitionLike=usable.length>=2&&usable.every(cells=>cells.length<=6&&cells[0].textContent.trim().length>0&&cells[0].textContent.trim().length<=100)&&usable.some(cells=>cells.slice(1).some(cell=>cell.textContent.trim().length>=85));
   if(!definitionLike)return;
-  const list=doc.createElement('div');list.className='docx-definition-list';list.setAttribute('style','display:grid;gap:10px;margin:14px 0 18px;');
+  const list=doc.createElement('ul');list.className='docx-definition-list';list.setAttribute('style','display:block;margin:8px 0 14px;padding-left:26px;list-style:disc;');
   usable.forEach(cells=>{
-   const item=doc.createElement('article');item.className='docx-definition-item';item.setAttribute('style','display:grid;grid-template-columns:minmax(min(34%,170px),.33fr) minmax(0,1fr);align-items:start;gap:14px;padding:12px 14px;border:1px solid #49303f;border-radius:10px;background:#211822;');
-   const term=doc.createElement('div');term.className='docx-definition-term';term.textContent=cells[0].textContent.trim();term.setAttribute('style','min-width:0;color:#f0b1c4;font-weight:750;line-height:1.5;overflow-wrap:anywhere;');
-   const description=doc.createElement('div');description.className='docx-definition-description';description.setAttribute('style','min-width:0;color:#e5d8df;line-height:1.65;overflow-wrap:anywhere;');
-   cells.slice(1).forEach(cell=>{Array.from(cell.childNodes).forEach(node=>{if(node.nodeType!==1||node.textContent.trim()||node.querySelector('img'))description.appendChild(node.cloneNode(true));});});
-   description.querySelectorAll('p').forEach(paragraph=>paragraph.style.margin='0 0 7px');
-   if(description.lastElementChild?.tagName==='P')description.lastElementChild.style.marginBottom='0';
-   item.append(term,description);list.appendChild(item);
+   const item=doc.createElement('li');item.setAttribute('style','display:list-item;margin:0 0 7px;padding:0;color:#e5d8df;line-height:1.65;overflow-wrap:anywhere;');
+   const term=doc.createElement('strong');term.textContent=cells[0].textContent.trim()+': ';term.setAttribute('style','color:#f0b1c4;font-weight:750;');item.appendChild(term);
+   cells.slice(1).forEach(cell=>{Array.from(cell.childNodes).forEach(node=>{if(node.nodeType===3&&!node.textContent.trim())return;if(node.nodeType===1&&node.tagName==='P'){Array.from(node.childNodes).forEach(child=>item.appendChild(child.cloneNode(true)));item.appendChild(doc.createTextNode(' '));return;}if(node.nodeType!==1||node.textContent.trim()||node.querySelector('img'))item.appendChild(node.cloneNode(true));});});
+   list.appendChild(item);
   });
   table.replaceWith(list);
  });
