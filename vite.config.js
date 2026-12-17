@@ -38,6 +38,7 @@ const userDeletionReasons = new Set([
 const walletCallAudiosFile = path.resolve(process.cwd(), 'data/wallet-call-audios.json')
 const authSessions = new Map()
 const pendingTotpSecrets = new Map()
+const pendingPasswordRecoveries = new Map()
 const authActionAttempts = new Map()
 const acceptedTotpSteps = new Map()
 const scryptAsync = promisify(scrypt)
@@ -919,7 +920,7 @@ function comunicadosApi() {
         const actor = await currentSessionUser(request)
         const isDocumentAsset = pathname.startsWith('/document-assets/')
         const isOrbitalStudioPage = pathname === '/orbital-studio.html'
-        const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password', '/api/auth/recover-password'].includes(pathname)
+        const isProtectedApi = pathname.startsWith('/api/') && !['/api/auth/session', '/api/auth/logout', '/api/auth/change-password', '/api/auth/recover-password/verify', '/api/auth/recover-password/complete'].includes(pathname)
         if (isOrbitalStudioPage) {
           response.setHeader('Cache-Control', 'private, no-store')
           if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
@@ -2046,32 +2047,56 @@ function comunicadosApi() {
         return sendJson(response, 200, { ok: true })
       })
 
-      use('/api/auth/recover-password', async (request, response, next) => {
+      use('/api/auth/recover-password/verify', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
-          const { email, code, password } = await readRequestBody(request)
+          const { email, code } = await readRequestBody(request)
           const normalizedEmail = String(email || '').trim().toLowerCase()
           const attemptKey = `recover-password:${normalizedEmail || 'empty'}`
           if (!allowAuthAction(attemptKey)) return sendJson(response, 429, { error: 'Demasiados intentos. Intentá nuevamente en 15 minutos.' })
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254 || typeof password !== 'string' || password.trim().length < 8 || password.length > 1024) return sendJson(response, 400, { error: 'Revisá el correo y usá una contraseña de entre 8 y 1024 caracteres.' })
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) return sendJson(response, 400, { error: 'Ingresá un correo electrónico válido.' })
           const users = await readUsers()
           const user = users.find((item) => String(item.email || '').trim().toLowerCase() === normalizedEmail && ['administrador', 'agente'].includes(item.role))
           if (!user?.totpSecret) return sendJson(response, 401, { error: 'No se pudo validar la cuenta o el código de autenticación.' })
           let acceptedStep = null
           try { acceptedStep = verifyTotp(decryptTotpSecret(user.totpSecret), code) } catch { acceptedStep = null }
           if (!acceptFreshTotpStep(user.username, acceptedStep, user.totpLastStep)) return sendJson(response, 401, { error: 'No se pudo validar la cuenta o el código de autenticación.' })
+          user.totpLastStep = acceptedStep
+          await writeData(usuariosFile, users)
+          for (const [token, challenge] of pendingPasswordRecoveries) if (challenge.expiresAt <= Date.now()) pendingPasswordRecoveries.delete(token)
+          if (pendingPasswordRecoveries.size >= 10000) return sendJson(response, 429, { error: 'No se pudo iniciar la recuperación. Intentá nuevamente más tarde.' })
+          const recoveryToken = randomBytes(32).toString('hex')
+          pendingPasswordRecoveries.set(recoveryToken, { username: user.username, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 })
+          return sendJson(response, 200, { recoveryToken, expiresAt: Date.now() + 10 * 60 * 1000 })
+        } catch { return sendJson(response, 400, { error: 'No se pudo verificar la cuenta.' }) }
+      })
+
+      use('/api/auth/recover-password/complete', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        try {
+          const { recoveryToken, password } = await readRequestBody(request)
+          const challenge = pendingPasswordRecoveries.get(String(recoveryToken || ''))
+          if (!challenge || challenge.expiresAt <= Date.now()) {
+            if (recoveryToken) pendingPasswordRecoveries.delete(String(recoveryToken))
+            return sendJson(response, 401, { error: 'La verificación venció. Volvé a verificar tu correo y código.' })
+          }
+          challenge.attempts++
+          if (challenge.attempts > 5) { pendingPasswordRecoveries.delete(String(recoveryToken)); return sendJson(response, 429, { error: 'Se superó el límite de intentos. Volvé a verificar tu cuenta.' }) }
+          if (typeof password !== 'string' || password.trim().length < 8 || password.length > 1024) return sendJson(response, 400, { error: 'La contraseña debe tener entre 8 y 1024 caracteres.' })
+          const users = await readUsers()
+          const user = users.find((item) => item.username === challenge.username)
+          if (!user) { pendingPasswordRecoveries.delete(String(recoveryToken)); return sendJson(response, 401, { error: 'La verificación venció. Volvé a iniciar la recuperación.' }) }
           user.passwordHash = hashPassword(password.trim())
           user.passwordChangedAt = new Date().toISOString()
-          user.totpLastStep = acceptedStep
           user.mustChangePassword = false
           user.failedAttempts = 0
           user.locked = false
           user.lockedUntil = null
           await writeData(usuariosFile, users)
           await revokeUserSessions(user.username)
-          authActionAttempts.delete(attemptKey)
+          pendingPasswordRecoveries.delete(String(recoveryToken))
           return sendJson(response, 200, { ok: true })
-        } catch { return sendJson(response, 400, { error: 'No se pudo procesar la recuperación.' }) }
+        } catch { return sendJson(response, 400, { error: 'No se pudo guardar la nueva contraseña.' }) }
       })
 
       use('/api/auth/change-password', async (request, response, next) => {

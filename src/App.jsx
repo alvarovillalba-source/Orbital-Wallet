@@ -1077,6 +1077,8 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryConfirm, setRecoveryConfirm] = useState("");
+  const [recoveryToken, setRecoveryToken] = useState("");
+  const [recoveryVerified, setRecoveryVerified] = useState(false);
 
   const authenticate = async (event) => {
     event.preventDefault();
@@ -1106,29 +1108,43 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
     }
   };
 
-  const recoverPassword = async (event) => {
+  const verifyRecovery = async (event) => {
+    event.preventDefault();
+    try {
+      const response = await fetch("/api/auth/recover-password/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: recoveryEmail.trim(), code: recoveryCode }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo verificar la cuenta.");
+      setRecoveryToken(result.recoveryToken); setRecoveryVerified(true); setError("");
+    } catch (recoveryError) { setError(recoveryError.message || "No se pudo verificar la cuenta."); }
+  };
+
+  const completePasswordRecovery = async (event) => {
     event.preventDefault();
     if (recoveryPassword !== recoveryConfirm) { setError("Las contraseñas no coinciden."); return; }
     try {
-      const response = await fetch("/api/auth/recover-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: recoveryEmail.trim(), code: recoveryCode, password: recoveryPassword }) });
+      const response = await fetch("/api/auth/recover-password/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recoveryToken, password: recoveryPassword }) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No se pudo recuperar la contraseña.");
+      if (!response.ok) throw new Error(result.error || "No se pudo guardar la nueva contraseña.");
       setUsername(recoveryEmail.trim()); setPassword(""); setOtpRequired(false); setOtp(""); setRecovering(false);
-      setRecoveryCode(""); setRecoveryPassword(""); setRecoveryConfirm(""); setError("Contraseña actualizada. Ya podés iniciar sesión con tu correo y la nueva contraseña.");
-    } catch (recoveryError) { setError(recoveryError.message || "No se pudo recuperar la contraseña."); }
+      setRecoveryCode(""); setRecoveryPassword(""); setRecoveryConfirm(""); setRecoveryToken(""); setRecoveryVerified(false); setError("Contraseña actualizada. Ya podés iniciar sesión con tu correo y la nueva contraseña.");
+    } catch (recoveryError) { setError(recoveryError.message || "No se pudo guardar la nueva contraseña."); }
   };
 
   if (recovering) return (
     <section className="public-login-section">
-      <div className="section-heading"><h2>Recuperar contraseña</h2><p>Ingresá el correo asociado y el código de 6 dígitos de Google Authenticator.</p></div>
-      <form className="public-login-form" onSubmit={recoverPassword}>
-        <label>Correo electrónico<input type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} autoComplete="email" required /></label>
-        <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
-        <label>Nueva contraseña<input type="password" minLength={8} value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} autoComplete="new-password" required /></label>
-        <label>Confirmar contraseña<input type="password" minLength={8} value={recoveryConfirm} onChange={(event) => setRecoveryConfirm(event.target.value)} autoComplete="new-password" required /></label>
+      <div className="section-heading"><h2>{recoveryVerified ? "Definí una nueva contraseña" : "Verificá tu cuenta"}</h2><p>{recoveryVerified ? `La verificación de ${recoveryEmail} fue correcta. Ahora ingresá la nueva contraseña.` : "Primero confirmá el correo asociado y el código de 6 dígitos de Google Authenticator."}</p></div>
+      <form className="public-login-form" onSubmit={recoveryVerified ? completePasswordRecovery : verifyRecovery}>
+        {!recoveryVerified ? <>
+          <label>Correo electrónico<input type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} autoComplete="email" required /></label>
+          <label>Código de Google Authenticator<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
+        </> : <>
+          <label>Nueva contraseña<input type="password" minLength={8} value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} autoComplete="new-password" required /></label>
+          <label>Confirmar contraseña<input type="password" minLength={8} value={recoveryConfirm} onChange={(event) => setRecoveryConfirm(event.target.value)} autoComplete="new-password" required /></label>
+        </>}
         {error && <p className="public-login-error" role="alert">{error}</p>}
-        <button type="submit">Actualizar contraseña</button>
-        <button type="button" className="public-otp-back" onClick={() => { setRecovering(false); setError(""); }}>Volver al inicio de sesión</button>
+        <button type="submit">{recoveryVerified ? "Guardar nueva contraseña" : "Verificar correo y código"}</button>
+        {recoveryVerified && <button type="button" className="public-otp-back" onClick={() => { setRecoveryVerified(false); setRecoveryToken(""); setRecoveryPassword(""); setRecoveryConfirm(""); setError(""); }}>Volver a verificar</button>}
+        <button type="button" className="public-otp-back" onClick={() => { setRecovering(false); setRecoveryVerified(false); setRecoveryToken(""); setError(""); }}>Volver al inicio de sesión</button>
       </form>
     </section>
   );
