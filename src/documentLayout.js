@@ -1,3 +1,33 @@
+export function restoreImportedDocumentMain(document) {
+  const body = document?.body;
+  if (!body || body.querySelector(":scope > main")) return;
+  const sidebar = body.querySelector(":scope > aside.sidebar");
+  const nav = sidebar?.querySelector(":scope > nav");
+  if (!nav || nav.querySelector('a[href^="#"]')) return;
+
+  const contentNodes = Array.from(nav.childNodes).filter((node) => {
+    if (node.nodeType === 3) return /[\p{L}\p{N}]/u.test(node.textContent);
+    if (node.nodeType !== 1 || ["SCRIPT", "STYLE", "FOOTER"].includes(node.tagName) || node.id === "zoom") return false;
+    return Boolean(node.textContent.trim() || node.querySelector("img"));
+  });
+  if (!contentNodes.some((node) => node.nodeType === 1 && node.tagName === "P")) return;
+
+  const title = sidebar.querySelector(".nav-label")?.textContent.trim() || "Documento";
+  const main = document.createElement("main");
+  const wrap = document.createElement("div");
+  wrap.className = "wrap";
+  const section = document.createElement("section");
+  section.className = "topic";
+  const heading = document.createElement("h1");
+  heading.textContent = title;
+  section.appendChild(heading);
+  contentNodes.forEach((node) => section.appendChild(node));
+  wrap.appendChild(section);
+  main.appendChild(wrap);
+  nav.remove();
+  body.appendChild(main);
+}
+
 export function normalizeWordDefinitionTables(document) {
   if (!document?.querySelectorAll) return;
   const recommendationTables = new Set();

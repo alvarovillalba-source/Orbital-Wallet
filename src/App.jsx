@@ -8,7 +8,7 @@ import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
 import QRCode from "qrcode";
 import { TOTP_RESET_REASONS } from "./userSecurity.js";
-import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables } from "./documentLayout.js";
+import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables, restoreImportedDocumentMain } from "./documentLayout.js";
 
 const loadCommunicationEditor = () => import("./CommunicationEditor.jsx");
 const loadPayGuidePage = () => import("./PayGuidePage.jsx");
@@ -846,6 +846,7 @@ function WalletHtmlDocumentFrame({ html, htmlUrl, title }) {
     try {
       const frameDocument = frameRef.current?.contentDocument;
       if (!frameDocument) return;
+      restoreImportedDocumentMain(frameDocument);
       normalizeWordDefinitionTables(frameDocument);
       const light = document.documentElement.dataset.theme === "light";
       frameDocument.documentElement.dataset.orbitalTheme = light ? "light" : "dark";

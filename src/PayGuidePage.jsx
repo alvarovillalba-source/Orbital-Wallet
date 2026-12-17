@@ -11,7 +11,7 @@ import { documentoAHtml } from "./documentContent";
 import { DocumentFormattingToolbar } from "./DocumentRichEditor";
 import { useSharedPolling } from "./useSharedPolling";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
-import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables } from "./documentLayout.js";
+import { DOCX_LAYOUT_STYLES, normalizeWordDefinitionTables, restoreImportedDocumentMain } from "./documentLayout.js";
 
 function ImportedHtmlPreview({ html, title }) {
   const frameRef = useRef(null);
@@ -19,6 +19,7 @@ function ImportedHtmlPreview({ html, title }) {
     try {
       const document = frameRef.current?.contentDocument;
       if (!document) return;
+      restoreImportedDocumentMain(document);
       normalizeWordDefinitionTables(document);
       const light = window.parent.document.documentElement.dataset.theme === "light";
       document.documentElement.dataset.orbitalTheme = light ? "light" : "dark";
