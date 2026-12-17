@@ -2377,8 +2377,10 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
         </section>}
 
         {adminSection === "password" && <section className="admin-form admin-password-form">
-          <h2>Usuarios y acceso</h2>
-          <p>Usuario activo: <strong>{sessionUsername}</strong></p>
+          <div className="admin-access-heading">
+            <div><span>ADMINISTRACIÓN · SEGURIDAD</span><h2>Usuarios y acceso</h2><p>Gestioná cuentas, permisos y métodos de acceso desde un solo lugar.</p></div>
+            <span className="admin-active-user">Sesión activa <strong>{sessionUsername}</strong></span>
+          </div>
           <div className="access-forms">
             <form onSubmit={generateTemporaryPassword}>
               <h3>Restablecer contraseña de un usuario</h3>
@@ -2429,22 +2431,30 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             </div>
             {adminUsers.map((usuario) => (
               <div className="admin-user-row" key={usuario.username}>
-                <div className="admin-user-identity">
-                  <strong>{usuario.username}</strong>
-                  <small className={usuario.locked ? "admin-user-locked" : "admin-user-unlocked"}>
-                    {usuario.permanentLock || usuario.blockedByAdmin
-                      ? "Bloqueo permanente · requiere restablecimiento administrativo"
-                      : usuario.locked
-                        ? `Bloqueo temporal hasta ${formatSessionTimestamp(usuario.lockedUntil)} · reincidencia ${usuario.lockoutLevel}/2`
-                        : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos · próximo bloqueo: ${usuario.lockoutLevel === 0 ? "5 min" : usuario.lockoutLevel === 1 ? "10 min" : "permanente"}`}
-                  </small>
-                  <div className="admin-user-security-details">
-                    <span className="admin-user-email"><strong>Correo:</strong> {usuario.email || "Pendiente de configurar"}</span>
-                    <span className={`admin-user-factor-status ${usuario.totpEnabled ? "is-enabled" : "is-disabled"}`}>
-                      <span aria-hidden="true" /> 2FA {usuario.totpEnabled ? "activado" : "no configurado"}
-                    </span>
+                <div className="admin-user-card-heading">
+                  <div className="admin-user-identity">
+                    <strong>{usuario.username}</strong>
+                    <small className={usuario.permanentLock || usuario.blockedByAdmin || usuario.locked ? "admin-user-locked" : "admin-user-unlocked"}>
+                      {usuario.permanentLock || usuario.blockedByAdmin
+                        ? "Bloqueo permanente · requiere restablecimiento administrativo"
+                        : usuario.locked
+                          ? `Bloqueo temporal hasta ${formatSessionTimestamp(usuario.lockedUntil)} · reincidencia ${usuario.lockoutLevel}/2`
+                          : `Acceso activo · ${usuario.failedAttempts || 0}/3 intentos fallidos`}
+                    </small>
                   </div>
-                  {(() => { const latestSession = sessionHistory.find((entry) => entry.username === usuario.username); return latestSession && <small className="admin-user-session-summary">Último ingreso: {formatSessionTimestamp(latestSession.loginAt)} · Última salida: {formatSessionTimestamp(latestSession.logoutAt)}</small>; })()}
+                  <label className="admin-user-role-control">Rol de acceso
+                    <select className="admin-role-select" value={usuario.role} onChange={(event) => updateUserRole(usuario.username, event.target.value)} aria-label={`Rol de ${usuario.username}`}>
+                    <option value={ADMIN_ROLE}>Administrador</option>
+                    <option value={AGENT_ROLE}>Agente</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="admin-user-card-details">
+                  <div className="admin-user-security-details">
+                    <span className="admin-user-email"><strong>Correo</strong>{usuario.email || "Pendiente de configurar"}</span>
+                    <span className={`admin-user-factor-status ${usuario.totpEnabled ? "is-enabled" : "is-disabled"}`}><span aria-hidden="true" /> 2FA {usuario.totpEnabled ? "activado" : "no configurado"}</span>
+                  </div>
+                  {(() => { const latestSession = sessionHistory.find((entry) => entry.username === usuario.username); return latestSession && <small className="admin-user-session-summary">Último ingreso {formatSessionTimestamp(latestSession.loginAt)} <span aria-hidden="true">·</span> Última salida {formatSessionTimestamp(latestSession.logoutAt)}</small>; })()}
                   {usuario.role === AGENT_ROLE && <fieldset className="admin-user-projects">
                     <legend>Módulos habilitados</legend>
                     <label><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes("wallet")} onChange={(event) => updateUserProjects(usuario.username, "wallet", event.target.checked)} /> Orbital Wallet</label>
@@ -2452,16 +2462,20 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                     {availablePortals.map((portal) => <label key={portal.id}><input type="checkbox" checked={(usuario.projects || ["wallet", "pay"]).includes(portal.id)} onChange={(event) => updateUserProjects(usuario.username, portal.id, event.target.checked)} /> {portal.name}</label>)}
                   </fieldset>}
                 </div>
-                <div className="admin-user-actions">
-                  <select className="admin-role-select" value={usuario.role} onChange={(event) => updateUserRole(usuario.username, event.target.value)} aria-label={`Rol de ${usuario.username}`}>
-                    <option value={ADMIN_ROLE}>Administrador</option>
-                    <option value={AGENT_ROLE}>Agente</option>
-                  </select>
-                  <label>Motivo de restablecimiento de 2FA<select value={totpResetReasons[usuario.username] || ""} onChange={(event) => setTotpResetReasons((current) => ({ ...current, [usuario.username]: event.target.value }))} aria-label={`Motivo para restablecer 2FA de ${usuario.username}`}><option value="">Seleccioná un motivo</option>{TOTP_RESET_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}</select></label>
-                  <button className="secondary-admin-button" type="button" onClick={() => resetUserTotp(usuario.username)} disabled={!usuario.totpEnabled || !TOTP_RESET_REASONS.includes(totpResetReasons[usuario.username]) || resettingTotpUsername === usuario.username}>{resettingTotpUsername === usuario.username ? "Restableciendo…" : "Restablecer 2FA"}</button>
-                  {totpResetMessages[usuario.username] && <small role="status">{totpResetMessages[usuario.username]}</small>}
-                  {(usuario.permanentLock || usuario.blockedByAdmin) && <button className="secondary-admin-button" type="button" onClick={() => unlockRegisteredUser(usuario.username)}>Restablecer acceso</button>}
-                  <button className="editor-delete-button" type="button" onClick={() => deleteRegisteredUser(usuario.username)}>Eliminar</button>
+                <div className="admin-user-card-actions">
+                  <div className="admin-user-2fa-panel">
+                    <div><strong>Restablecer verificación 2FA</strong><small>Elegí el motivo para quitar el vínculo actual. El usuario volverá a configurarlo al ingresar.</small></div>
+                    <div className="admin-user-2fa-controls">
+                      <label>Motivo<select value={totpResetReasons[usuario.username] || ""} onChange={(event) => setTotpResetReasons((current) => ({ ...current, [usuario.username]: event.target.value }))} aria-label={`Motivo para restablecer 2FA de ${usuario.username}`}><option value="">Seleccioná un motivo</option>{TOTP_RESET_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}</select></label>
+                      <button className="secondary-admin-button" type="button" onClick={() => resetUserTotp(usuario.username)} disabled={!usuario.totpEnabled || !TOTP_RESET_REASONS.includes(totpResetReasons[usuario.username]) || resettingTotpUsername === usuario.username}>{resettingTotpUsername === usuario.username ? "Restableciendo…" : "Restablecer 2FA"}</button>
+                    </div>
+                    {!usuario.totpEnabled && <small className="admin-user-2fa-note">Esta cuenta no tiene un autenticador vinculado.</small>}
+                    {totpResetMessages[usuario.username] && <small className="admin-user-action-message" role="status">{totpResetMessages[usuario.username]}</small>}
+                  </div>
+                  <div className="admin-user-secondary-actions">
+                    {(usuario.permanentLock || usuario.blockedByAdmin) && <button className="secondary-admin-button" type="button" onClick={() => unlockRegisteredUser(usuario.username)}>Restablecer acceso</button>}
+                    <button className="editor-delete-button" type="button" onClick={() => deleteRegisteredUser(usuario.username)}>Eliminar usuario</button>
+                  </div>
                 </div>
               </div>
             ))}
