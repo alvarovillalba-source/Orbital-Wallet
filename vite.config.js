@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import TurndownService from 'turndown'
 import { PAY_CURRENCY_CODES, PAY_CURRENCIES_WITHOUT_DECIMALS } from './src/payCurrencies.js'
+import { TOTP_RESET_REASONS } from './src/userSecurity.js'
 
 const comunicadosFile = path.resolve(process.cwd(), 'data/comunicados.json')
 const configFile = path.resolve(process.cwd(), 'data/site-config.json')
@@ -27,6 +28,7 @@ const modulesFile = path.resolve(process.cwd(), 'data/modulos.json')
 const userSessionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-sesiones.json')
 const userLoginAttemptsFile = path.resolve(process.cwd(), 'data/usuarios-intentos-acceso.json')
 const userDeletionHistoryFile = path.resolve(process.cwd(), 'data/usuarios-bajas.json')
+const userSecurityAuditFile = path.resolve(process.cwd(), 'data/usuarios-auditoria-seguridad.json')
 const userDeletionReasons = new Set([
   'Finalización de la relación laboral.', 'Finalización del contrato de prestación de servicios.',
   'Cambio de empresa o institución.', 'Error en el registro del usuario.', 'Cuenta creada por error.',
@@ -122,6 +124,12 @@ async function recordFailedLogin({ username, result, blockType = null, blockedUn
   const attempts = await readUserLoginAttempts()
   attempts.push({ id: randomBytes(12).toString('hex'), username: String(username || '').trim() || '(vacío)', attemptedAt: new Date().toISOString(), result, blockType, blockedUntil })
   await writeData(userLoginAttemptsFile, attempts.slice(-5000))
+}
+
+async function recordUserSecurityAudit(users, entry) {
+  const history = await readData(userSecurityAuditFile)
+  history.push({ id: randomBytes(12).toString('hex'), occurredAt: new Date().toISOString(), ...entry })
+  await writeDataBatch([[usuariosFile, users], [userSecurityAuditFile, history.slice(-5000)]])
 }
 
 async function closeUserSession(session, logoutReason = 'Cierre de sesión') {
@@ -1948,6 +1956,37 @@ function comunicadosApi() {
         return sendJson(response, 200, history.sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt)))
       })
 
+      use('/api/admin/users/security-audit', async (request, response, next) => {
+        if (request.method !== 'GET') return next()
+        if ((await currentSessionUser(request))?.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede consultar la auditoría de seguridad.' })
+        const history = await readData(userSecurityAuditFile)
+        return sendJson(response, 200, history.sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt)))
+      })
+
+      use('/api/admin/users/reset-totp', async (request, response, next) => {
+        if (request.method !== 'POST') return next()
+        const actor = await currentSessionUser(request)
+        if (actor?.role !== 'administrador') return sendJson(response, 403, { error: 'Acceso denegado.' })
+        try {
+          const { username, reason } = await readRequestBody(request)
+          if (typeof username !== 'string' || !TOTP_RESET_REASONS.includes(reason)) return sendJson(response, 400, { error: 'Elegí un motivo específico para restablecer el 2FA.' })
+          const users = await readUsers()
+          const user = users.find((item) => item.username === username && ['administrador', 'agente'].includes(item.role))
+          if (!user) return sendJson(response, 404, { error: 'No se encontró el usuario.' })
+          const hadTotp = Boolean(user.totpSecret)
+          delete user.totpSecret
+          delete user.totpLastStep
+          pendingTotpSecrets.delete(user.username)
+          acceptedTotpSteps.delete(user.username)
+          await recordUserSecurityAudit(users, {
+            action: 'totp-reset', username: user.username, displayName: String(user.displayName || user.name || user.username),
+            reason, hadTotp, performedBy: String(actor.displayName || actor.name || actor.username), performedByUsername: actor.username,
+          })
+          await revokeUserSessions(user.username)
+          return sendJson(response, 200, { ok: true, user: safeUser(user) })
+        } catch { return sendJson(response, 400, { error: 'No se pudo restablecer el 2FA ni registrar la acción.' }) }
+      })
+
       use('/api/auth/login', async (request, response, next) => {
         if (request.method !== 'POST') return next()
         try {
@@ -2066,7 +2105,7 @@ function comunicadosApi() {
           for (const [token, challenge] of pendingPasswordRecoveries) if (challenge.expiresAt <= Date.now()) pendingPasswordRecoveries.delete(token)
           if (pendingPasswordRecoveries.size >= 10000) return sendJson(response, 429, { error: 'No se pudo iniciar la recuperación. Intentá nuevamente más tarde.' })
           const recoveryToken = randomBytes(32).toString('hex')
-          pendingPasswordRecoveries.set(recoveryToken, { username: user.username, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 })
+          pendingPasswordRecoveries.set(recoveryToken, { username: user.username, email: normalizedEmail, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 })
           return sendJson(response, 200, { recoveryToken, expiresAt: Date.now() + 10 * 60 * 1000 })
         } catch { return sendJson(response, 400, { error: 'No se pudo verificar la cuenta.' }) }
       })
@@ -2092,7 +2131,10 @@ function comunicadosApi() {
           user.failedAttempts = 0
           user.locked = false
           user.lockedUntil = null
-          await writeData(usuariosFile, users)
+          await recordUserSecurityAudit(users, {
+            action: 'password-recovery', username: user.username, displayName: String(user.displayName || user.name || user.username),
+            email: challenge.email, performedBy: String(user.displayName || user.name || user.username), performedByUsername: user.username,
+          })
           await revokeUserSessions(user.username)
           pendingPasswordRecoveries.delete(String(recoveryToken))
           return sendJson(response, 200, { ok: true })

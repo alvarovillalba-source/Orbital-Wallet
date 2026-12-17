@@ -7,6 +7,7 @@ import { useSharedPolling } from "./useSharedPolling";
 import { useAdminPasswordConfirm } from "./useAdminPasswordConfirm";
 import { installAdminMutationConfirmation } from "./adminMutationConfirmation";
 import QRCode from "qrcode";
+import { TOTP_RESET_REASONS } from "./userSecurity.js";
 
 const loadCommunicationEditor = () => import("./CommunicationEditor.jsx");
 const loadPayGuidePage = () => import("./PayGuidePage.jsx");
@@ -1683,6 +1684,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
   const [loginAttemptsError, setLoginAttemptsError] = useState("");
   const [userDeletionHistory, setUserDeletionHistory] = useState([]);
   const [userDeletionHistoryError, setUserDeletionHistoryError] = useState("");
+  const [securityAudit, setSecurityAudit] = useState([]);
+  const [securityAuditError, setSecurityAuditError] = useState("");
+  const [totpResetReasons, setTotpResetReasons] = useState({});
+  const [totpResetMessages, setTotpResetMessages] = useState({});
+  const [resettingTotpUsername, setResettingTotpUsername] = useState("");
   const [deletionTarget, setDeletionTarget] = useState(null);
   const [deletionReason, setDeletionReason] = useState("");
   const [pendingUserDeletions, setPendingUserDeletions] = useState({});
@@ -1729,15 +1735,17 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     let cancelled = false;
     const loadSecurityHistory = async () => {
       try {
-        const [sessionsResponse, attemptsResponse, deletionsResponse] = await Promise.all([
+        const [sessionsResponse, attemptsResponse, deletionsResponse, auditResponse] = await Promise.all([
           fetch("/api/admin/users/session-history", { cache: "no-cache" }),
           fetch("/api/admin/users/login-attempts", { cache: "no-cache" }),
           fetch("/api/admin/users/deletion-history", { cache: "no-cache" }),
+          fetch("/api/admin/users/security-audit", { cache: "no-cache" }),
         ]);
-        const [sessions, attempts, deletions] = await Promise.all([
+        const [sessions, attempts, deletions, audit] = await Promise.all([
           parseAdminHistoryResponse(sessionsResponse, "No se pudo cargar el historial de sesiones."),
           parseAdminHistoryResponse(attemptsResponse, "No se pudo cargar el historial de intentos."),
           parseAdminHistoryResponse(deletionsResponse, "No se pudo cargar el historial de bajas."),
+          parseAdminHistoryResponse(auditResponse, "No se pudo cargar la auditoría de seguridad."),
         ]);
         if (!cancelled) {
           setSessionHistory(Array.isArray(sessions) ? sessions : []);
@@ -1746,8 +1754,10 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
           setLoginAttemptsError("");
           setUserDeletionHistory(Array.isArray(deletions) ? deletions : []);
           setUserDeletionHistoryError("");
+          setSecurityAudit(Array.isArray(audit) ? audit : []);
+          setSecurityAuditError("");
         }
-      } catch (error) { if (!cancelled) { setSessionHistoryError(error.message); setLoginAttemptsError(error.message); setUserDeletionHistoryError(error.message); } }
+      } catch (error) { if (!cancelled) { setSessionHistoryError(error.message); setLoginAttemptsError(error.message); setUserDeletionHistoryError(error.message); setSecurityAuditError(error.message); } }
     };
     loadSecurityHistory();
     const timer = window.setInterval(loadSecurityHistory, 15000);
@@ -1967,6 +1977,35 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
     } finally {
       setSavingPasswordReset(false);
     }
+  };
+
+  const resetUserTotp = async (usernameToReset) => {
+    const reason = totpResetReasons[usernameToReset];
+    if (!TOTP_RESET_REASONS.includes(reason)) {
+      setTotpResetMessages((current) => ({ ...current, [usernameToReset]: "Seleccioná un motivo específico." }));
+      return;
+    }
+    setResettingTotpUsername(usernameToReset);
+    setTotpResetMessages((current) => ({ ...current, [usernameToReset]: "" }));
+    try {
+      const response = await fetch("/api/admin/users/reset-totp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: usernameToReset, reason }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo restablecer el 2FA.");
+      const updatedUser = result.user;
+      setAdminUsers((current) => current.map((user) => user.username === usernameToReset ? { ...user, ...updatedUser } : user));
+      const localUsers = leerUsuariosAdmin().map((user) => user.username === usernameToReset ? { ...user, ...updatedUser } : user);
+      localStorage.setItem(ADMIN_USERS_KEY, JSON.stringify(normalizarUsuariosAdmin(localUsers)));
+      setTotpResetReasons((current) => ({ ...current, [usernameToReset]: "" }));
+      setTotpResetMessages((current) => ({ ...current, [usernameToReset]: "2FA restablecido. El cambio quedó registrado en la auditoría." }));
+      if (usernameToReset === sessionUsername) {
+        localStorage.removeItem(ADMIN_SESSION_KEY);
+        localStorage.removeItem(ADMIN_SESSION_ROLE_KEY);
+        localStorage.removeItem(ADMIN_ACTIVITY_KEY);
+        window.location.assign("/admin");
+      }
+    } catch (error) {
+      setTotpResetMessages((current) => ({ ...current, [usernameToReset]: error.message || "No se pudo restablecer el 2FA." }));
+    } finally { setResettingTotpUsername(""); }
   };
 
   const unlockRegisteredUser = async (usernameToUnlock) => {
@@ -2418,6 +2457,9 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
                     <option value={ADMIN_ROLE}>Administrador</option>
                     <option value={AGENT_ROLE}>Agente</option>
                   </select>
+                  <label>Motivo de restablecimiento de 2FA<select value={totpResetReasons[usuario.username] || ""} onChange={(event) => setTotpResetReasons((current) => ({ ...current, [usuario.username]: event.target.value }))} aria-label={`Motivo para restablecer 2FA de ${usuario.username}`}><option value="">Seleccioná un motivo</option>{TOTP_RESET_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}</select></label>
+                  <button className="secondary-admin-button" type="button" onClick={() => resetUserTotp(usuario.username)} disabled={!usuario.totpEnabled || !TOTP_RESET_REASONS.includes(totpResetReasons[usuario.username]) || resettingTotpUsername === usuario.username}>{resettingTotpUsername === usuario.username ? "Restableciendo…" : "Restablecer 2FA"}</button>
+                  {totpResetMessages[usuario.username] && <small role="status">{totpResetMessages[usuario.username]}</small>}
                   {(usuario.permanentLock || usuario.blockedByAdmin) && <button className="secondary-admin-button" type="button" onClick={() => unlockRegisteredUser(usuario.username)}>Restablecer acceso</button>}
                   <button className="editor-delete-button" type="button" onClick={() => deleteRegisteredUser(usuario.username)}>Eliminar</button>
                 </div>
@@ -2441,6 +2483,11 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
             <div className="admin-history-export-bar"><span>Descargá el historial completo ({userDeletionHistory.length} registros).</span><div><button type="button" onClick={() => exportSecurityHistory("deletions", "xlsx")} disabled={!userDeletionHistory.length || Boolean(exportingHistory)}>{exportingHistory === "deletions" ? "Preparando…" : "Exportar Excel"}</button><button type="button" onClick={() => exportSecurityHistory("deletions", "csv")} disabled={!userDeletionHistory.length || Boolean(exportingHistory)}>Exportar CSV</button></div></div>
             {userDeletionHistoryError && <p className="admin-session-history-error" role="alert">{userDeletionHistoryError}</p>}
             {userDeletionHistory.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Usuario eliminado</th><th>Rol</th><th>Fecha y hora</th><th>Motivo</th><th>Administrador</th></tr></thead><tbody>{userDeletionHistory.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.displayName || entry.username}<small>{entry.username}</small></td><td>{entry.role === ADMIN_ROLE ? "Administrador" : "Agente"}</td><td>{formatSessionTimestamp(entry.deletedAt)}</td><td>{entry.reason}</td><td>{entry.deletedBy}</td></tr>)}</tbody></table></div> : !userDeletionHistoryError && <p className="admin-session-history-empty">Todavía no hay bajas registradas.</p>}
+          </details>
+          <details className="admin-session-history admin-security-audit-history">
+            <summary className="admin-session-history-heading"><div><h3>Auditoría de recuperación y 2FA</h3><p>Recuperaciones de contraseña y restablecimientos de 2FA con usuario responsable.</p></div><span>{securityAudit.length} registros</span></summary>
+            {securityAuditError && <p className="admin-session-history-error" role="alert">{securityAuditError}</p>}
+            {securityAudit.length ? <div className="admin-session-history-table-wrap"><table className="admin-session-history-table"><thead><tr><th>Acción</th><th>Cuenta afectada</th><th>Fecha y hora</th><th>Motivo</th><th>Realizado por</th></tr></thead><tbody>{securityAudit.slice(0, 100).map((entry) => <tr key={entry.id}><td>{entry.action === "password-recovery" ? "Recuperación de contraseña" : "Restablecimiento de 2FA"}</td><td>{entry.displayName || entry.username}<small>{entry.username}{entry.email ? ` · ${entry.email}` : ""}</small></td><td>{formatSessionTimestamp(entry.occurredAt)}</td><td>{entry.reason || "Correo y OTP verificados"}</td><td>{entry.performedBy}<small>{entry.performedByUsername}</small></td></tr>)}</tbody></table></div> : !securityAuditError && <p className="admin-session-history-empty">Todavía no hay acciones registradas.</p>}
           </details>
         </section>}
 

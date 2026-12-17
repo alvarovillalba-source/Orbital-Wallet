@@ -9,12 +9,13 @@ const datasets = {
   'pay-casos-eliminados': [], 'pay-casos-solicitudes': [],
   'pay-guides': [], notificaciones: [], portales: [], modulos: [],
   'usuarios-sesiones': [], 'usuarios-intentos-acceso': [], 'usuarios-bajas': [],
+  'usuarios-auditoria-seguridad': [],
   'wallet-call-audios': [],
 }
 const caseDatasets = new Set(['pay-cases', 'pay-casos-eliminados', 'pay-casos-solicitudes'])
 // Keep existing Mongo dataset IDs stable unless an explicit data migration
 // moves their records. Login must continue reading the original `usuarios` group.
-const groupFor = (name) => caseDatasets.has(name) ? 'pay-case-records' : name
+const groupFor = (name) => caseDatasets.has(name) ? 'pay-case-records' : name === 'usuarios-auditoria-seguridad' ? 'usuarios' : name
 const revisions = new AsyncLocalStorage()
 export const usesMongo = Boolean(process.env.ORBITAL_MONGO_HOST)
 
@@ -94,6 +95,10 @@ export async function initializeDataStore() {
     { _id: 'usuarios-bajas' },
     { $setOnInsert: { revision: 0, values: { 'usuarios-bajas': { inline: [] } } } },
     { upsert: true },
+  )
+  await collection.updateOne(
+    { _id: 'usuarios', 'values.usuarios-auditoria-seguridad': { $exists: false } },
+    { $set: { 'values.usuarios-auditoria-seguridad': { inline: [] } }, $inc: { revision: 1 } },
   )
 }
 
