@@ -187,7 +187,9 @@ async function readFile(file){
    docxDocument.querySelectorAll('ul,ol').forEach(list=>{list.style.margin='8px 0 14px';list.style.paddingLeft='26px';});
    docxDocument.querySelectorAll('li').forEach(item=>{item.style.marginBottom='6px';item.style.lineHeight='1.65';});
    normalizeDocxDefinitionTables(docxDocument);
-   addBlocksFromHtml(docxDocument.body.innerHTML,file.name,{preserveLists:true});return;
+   const importedHtml=docxDocument.body.innerHTML.trim();
+   if(!importedHtml)throw new Error('No se encontró contenido para publicar en el documento DOCX.');
+   addBlock('html',importedHtml,{source:file.name});return;
  }
  if(e==='pdf'){
    const pdfjs=await import(pdfJsBaseUrl+'legacy/build/pdf.min.mjs').catch(()=>{
