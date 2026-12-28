@@ -3045,8 +3045,6 @@ main > .faq-section:first-child {
 .chat-report-schema-main { padding-bottom: 56px; }
 .chat-report-schema-heading { align-items: center; gap: 20px; }
 .chat-report-schema-heading h1 { margin: 6px 0; }
-.chat-report-schema-source-link { flex: 0 0 auto; padding: 10px 13px; border: 1px solid #3a4555; border-radius: 9px; color: #dbe5f2; background: #141b25; font-size: 12px; font-weight: 700; text-decoration: none; }
-.chat-report-schema-source-link:hover { border-color: #60bfc9; color: #8be4ec; }
 .chat-report-schema-notice { display: grid; gap: 4px; margin: 0 0 18px; padding: 13px 16px; border: 1px solid #3d5662; border-radius: 10px; color: #bfd4dc; background: linear-gradient(120deg,#14222b,#111820); font-size: 12px; line-height: 1.55; }
 .chat-report-schema-notice strong { color: #8fe0e8; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .chat-report-schema-filter-panel,.chat-report-schema-panel { min-width: 0; padding: 20px; border: 1px solid #29313c; border-radius: 13px; background: linear-gradient(145deg,#141922,#10141b); }
@@ -3106,7 +3104,6 @@ main > .faq-section:first-child {
 :root[data-theme="light"] .chat-report-schema-import-panel > div span,:root[data-theme="light"] .chat-report-schema-feedback,:root[data-theme="light"] .chat-report-schema-empty-state,:root[data-theme="light"] .chat-report-schema-table-wrap td,:root[data-theme="light"] .chat-report-schema-file-list span { color: #64748b; }
 :root[data-theme="light"] .chat-report-schema-breakdown > div,:root[data-theme="light"] .chat-report-schema-file-list article { border-color: #dce2e9; color: #52647a; background: #f8fafc; }
 :root[data-theme="light"] .chat-report-schema-breakdown strong { color: #23344a; }
-:root[data-theme="light"] .chat-report-schema-source-link { border-color: #d5dce5; color: #344860; background: #fff; }
 :root[data-theme="light"] .chat-report-schema-notice { border-color: #c8dfe5; color: #4b6670; background: #f3fafb; }
 :root[data-theme="light"] .chat-report-schema-notice strong { color: #297d89; }
 :root[data-theme="light"] .chat-report-schema-filter-panel,:root[data-theme="light"] .chat-report-schema-panel,:root[data-theme="light"] .chat-report-schema-metric,:root[data-theme="light"] .chat-report-schema-downloads { border-color: #dce2e9; background: linear-gradient(145deg,#fff,#f7f9fb); }
@@ -3117,7 +3114,7 @@ main > .faq-section:first-child {
 :root[data-theme="light"] .chat-report-schema-periods button,:root[data-theme="light"] .chat-report-schema-download-buttons button,:root[data-theme="light"] .chat-report-schema-fields span,:root[data-theme="light"] .chat-report-schema-badge { border-color: #d7dee7; color: #52647a; background: #f6f8fb; }
 @media (max-width: 900px) { .chat-report-schema-summary { grid-template-columns: repeat(3,minmax(0,1fr)); }.chat-report-schema-filter-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 700px) { .chat-report-schema-heading { align-items: start; flex-direction: column; }.chat-report-schema-downloads { align-items: start; flex-direction: column; }.chat-report-schema-grid { grid-template-columns: 1fr; }.chat-report-schema-summary { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media print { .chat-report-schema-source-link,.chat-report-schema-import-panel,.chat-report-schema-downloads,.pay-nav { display: none !important; }.chat-report-schema-main { max-width: 100%; padding: 0; }.chat-report-schema { background: #fff !important; color: #111 !important; }.chat-report-schema-panel,.chat-report-schema-metric { break-inside: avoid; } }
+@media print { .chat-report-schema-import-panel,.chat-report-schema-downloads,.pay-nav { display: none !important; }.chat-report-schema-main { max-width: 100%; padding: 0; }.chat-report-schema { background: #fff !important; color: #111 !important; }.chat-report-schema-panel,.chat-report-schema-metric { break-inside: avoid; } }
 .pay-report-form button[type="submit"] { justify-self: end; border: 0; border-radius: 8px; padding: 11px 16px; background: #ed1b2f; color: white; font-weight: 700; cursor: pointer; }
 .pay-report-form .pay-analyze-button { justify-self: start; border: 1px solid #54424a; border-radius: 8px; padding: 10px 14px; background: #241a20; color: #ff9aa7; font-weight: 700; cursor: pointer; }
 .pay-analyze-button:disabled { opacity: .45; cursor: not-allowed; }

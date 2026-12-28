@@ -134,13 +134,12 @@ export default function ChatReportsSchemaPage({ content, getBrandStyles, Header 
 
   return (
     <div className="app pay-app chat-report-schema" style={getBrandStyles(content)}>
-      <Header content={{ ...content, headerSubtitle: "Esquema de reportes · Orbital Chat" }} />
+      <Header content={{ ...content, headerSubtitle: "Reportes de conversaciones" }} />
       <main className="pay-dashboard chat-report-schema-main">
-        <nav className="pay-nav"><a className="module-switch-link" href="/admin">Volver al selector de módulos</a><span>ORBITAL SOLUTIONS / ORBITAL CHAT</span></nav>
+        <nav className="pay-nav"><a className="module-switch-link" href="/admin">Volver al selector de módulos</a><span>ORBITAL SOLUTIONS / REPORTES</span></nav>
 
         <div className="pay-heading chat-report-schema-heading">
           <div><span className="pay-kicker">REPORTES OPERATIVOS</span><h1>Conversaciones</h1><p>Importá reportes para analizarlos y exportá los resultados procesados.</p></div>
-          <a className="chat-report-schema-source-link" href="https://backoffice.orbitalchat.dev/reports/conversations" target="_blank" rel="noreferrer">Abrir reporte de Orbital Chat ↗</a>
         </div>
 
         <aside className="chat-report-schema-notice" role="note">
