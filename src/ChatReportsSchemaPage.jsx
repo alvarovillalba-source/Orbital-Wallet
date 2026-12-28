@@ -145,12 +145,12 @@ export default function ChatReportsSchemaPage({ content, getBrandStyles, Header 
 
         <aside className="chat-report-schema-notice" role="note">
           <strong>Análisis local de archivos</strong>
-          <span>Se procesan todas las filas y hojas compatibles del archivo en tu navegador. Los archivos no se suben al servidor ni se guardan al cerrar esta página. Formatos admitidos: CSV, XLSX y JSON estructurado, hasta 20 MB por archivo.</span>
+          <span>Se procesan todas las filas y hojas compatibles del archivo en tu navegador. Los archivos no se suben al servidor ni se guardan al cerrar esta página. Formatos admitidos: CSV, XLS, XLSX y JSON estructurado, hasta 20 MB por archivo.</span>
         </aside>
 
         <section className="chat-report-schema-import-panel" aria-label="Importar datos de reportes">
           <div><strong>Importar archivos</strong><span>Se agregan al conjunto actual y se vuelven a analizar en conjunto.</span></div>
-          <input ref={inputRef} className="chat-report-schema-file-input" type="file" accept=".csv,.tsv,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple onChange={importFiles} />
+          <input ref={inputRef} className="chat-report-schema-file-input" type="file" accept=".csv,.tsv,.xls,.xlsx,.json,text/csv,application/json,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple onChange={importFiles} />
           <button type="button" className="chat-report-schema-primary-button" onClick={() => inputRef.current?.click()} disabled={importing}>{importing ? "Analizando…" : "Importar y analizar"}</button>
           {datasets.length > 0 && <button type="button" className="chat-report-schema-secondary-button" onClick={() => { setDatasets([]); setNotice("Se vació el análisis actual."); setError(""); }}>Limpiar análisis</button>}
           {notice && <p className="chat-report-schema-feedback" role="status">{notice}</p>}

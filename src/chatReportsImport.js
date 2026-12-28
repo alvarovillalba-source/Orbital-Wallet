@@ -67,17 +67,12 @@ function toMatrixRows(matrix) {
 }
 
 async function parseWorkbook(file) {
-  const { default: ExcelJS } = await import("exceljs");
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await file.arrayBuffer());
-  const sheets = [];
-  workbook.eachSheet((worksheet) => {
-    const matrix = [];
-    worksheet.eachRow({ includeEmpty: false }, (row) => matrix.push(row.values.slice(1).map((value) => value?.text ?? value?.result ?? value ?? "")));
-    const rows = toMatrixRows(matrix);
-    if (rows.length) sheets.push({ sheet: worksheet.name, rows });
-  });
-  return sheets;
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  return workbook.SheetNames.map((name) => {
+    const matrix = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: "", raw: false });
+    return { sheet: name, rows: toMatrixRows(matrix) };
+  }).filter((sheet) => sheet.rows.length);
 }
 
 export async function parseChatReportFiles(files) {
@@ -94,7 +89,7 @@ export async function parseChatReportFiles(files) {
       } else if (extension === "json") {
         sheets = [{ sheet: "Datos", rows: jsonRows(JSON.parse(await file.text())) }];
       } else if (["xlsx", "xls"].includes(extension)) sheets = await parseWorkbook(file);
-      else throw new Error("Formato no admitido. Importá CSV, XLSX, XLS o JSON estructurado.");
+      else throw new Error("Formato no admitido. Importá CSV, XLS, XLSX o JSON estructurado.");
 
       const rowCount = sheets.reduce((sum, item) => sum + item.rows.length, 0);
       if (!rowCount) throw new Error("No se encontraron registros debajo de los encabezados.");
