@@ -22,6 +22,7 @@ const loadAdminDocumentEditorPage = () => import("./DocumentRichEditor.jsx");
 const loadAdminHtmlDocumentEditorPage = () => import("./HtmlDocumentEditor.jsx");
 const loadAdminStudioPage = () => import("./AdminStudioPage.jsx");
 const loadWalletCallAudiosPage = () => import("./WalletCallAudiosPage.jsx");
+const loadChatReportsSchemaPage = () => import("./ChatReportsSchemaPage.jsx");
 
 const CommunicationEditor = lazy(loadCommunicationEditor);
 const PayGuidePage = lazy(loadPayGuidePage);
@@ -35,6 +36,7 @@ const AdminDocumentEditorPage = lazy(loadAdminDocumentEditorPage);
 const AdminHtmlDocumentEditorPage = lazy(loadAdminHtmlDocumentEditorPage);
 const AdminStudioPage = lazy(loadAdminStudioPage);
 const WalletCallAudiosPage = lazy(loadWalletCallAudiosPage);
+const ChatReportsSchemaPage = lazy(loadChatReportsSchemaPage);
 
 const lazyRouteLoaders = [
   { matches: (path) => path === "/admin/nuevo" || path === "/admin/pay/comunicados/nuevo", load: loadCommunicationEditor },
@@ -46,6 +48,7 @@ const lazyRouteLoaders = [
   { matches: (path) => path === "/admin/pay/reportes", load: loadPayReportsPage },
   { matches: (path) => path === "/simulador-orbital-wallet-app" || path === "/admin/simulador-orbital-wallet-app", load: loadOrbitalWalletSimulatorPage },
   { matches: (path) => path === "/admin/studio", load: loadAdminStudioPage },
+  { matches: (path) => path === "/admin/chat/reportes/conversaciones", load: loadChatReportsSchemaPage },
   { matches: (path) => path === "/wallet/llamadas" || path === "/admin/wallet/llamadas", load: loadWalletCallAudiosPage },
   { matches: (path) => path.startsWith("/admin/documento/"), load: loadAdminDocumentEditorPage },
 ];
@@ -1228,6 +1231,7 @@ function ModulePicker({ content, isAdmin = false }) {
         {projects.includes("wallet") && <a className="module-card wallet-module" href={walletHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.walletModuleIcon || "wallet"} /></span><span className="module-tag">{isAdmin ? "CONTENIDO Y ACCESOS" : "ATENCIÓN Y OPERACIONES"}</span><h2>Orbital Wallet</h2><p>{isAdmin ? "Administrá comunicados, documentación y portales de Wallet." : "Manuales, procedimientos y comunicados del equipo."}</p><span className="module-cta">{isAdmin ? "Administrar Wallet" : "Ingresar a Wallet"} <b>→</b></span></a>}
         {projects.includes("wallet") && <a className="module-card" href={isAdmin ? "/admin/wallet/llamadas" : "/wallet/llamadas"}><span className="module-symbol" aria-hidden="true"><PortalIcon name="headphones" /></span><span className="module-tag">LLAMADAS A CLIENTES</span><h2>Grabaciones</h2><p>{isAdmin ? "Escuchá y descargá los audios de llamadas guardados por el equipo." : "Registrá los datos del cliente y guardá el audio de la llamada."}</p><span className="module-cta">{isAdmin ? "Revisar grabaciones" : "Guardar una llamada"} <b>→</b></span></a>}
         {projects.includes("pay") && <a className="module-card pay-module" href={payHref}><span className="module-symbol" aria-hidden="true"><PortalIcon name={content.payModuleIcon || "card"} /></span><span className="module-tag">{isAdmin ? "CASINOS Y OPERACIONES" : "GESTIÓN DE CASINOS"}</span><h2>Orbital Pay</h2><p>{isAdmin ? "Configurá casinos y métodos de pago para los procesos de Pay." : "Administrá casinos, contactos y el estado de cada operación."}</p><span className="module-cta">{isAdmin ? "Administrar Pay" : "Ingresar a Pay"} <b>→</b></span></a>}
+        {isAdmin && <a className="module-card chat-reports-module" href="/admin/chat/reportes/conversaciones"><span className="module-symbol" aria-hidden="true"><PortalIcon name="chart" /></span><span className="module-tag">REPORTES OPERATIVOS</span><h2>Orbital Chat</h2><p>Esquema de reportes de conversaciones, atención y productividad.</p><span className="module-cta">Ver esquema de reportes <b>→</b></span></a>}
         {customPortals.filter((portal) => isAdmin || projects.includes(portal.id)).map((portal) => <a className="module-card custom-portal-module" href={`${isAdmin ? "/admin/portal" : "/portal"}/${encodeURIComponent(portal.id)}`} key={portal.id}><span className="module-symbol"><PortalIcon name={portal.brand?.icon || portal.icon || "folder"} /></span><span className="module-tag">PORTAL DE TRABAJO</span><h2>{portal.name}</h2><p>{portal.description || "Espacio de trabajo para organizar contenido, avisos y accesos."}</p><span className="module-cta">{isAdmin ? "Administrar portal" : "Ingresar al portal"} <b>→</b></span></a>)}
         {isAdmin && <section className="module-card create-portal-card"><span className="module-symbol"><PortalIcon name="sparkles" /></span><span className="module-tag">NUEVO ESPACIO</span><h2>Crear un portal</h2><p>Agregá un módulo de trabajo con una estructura inicial como Wallet y Pay.</p>{!showPortalForm ? <button type="button" className="module-cta create-portal-trigger" onClick={() => setShowPortalForm(true)}>Crear portal <b>→</b></button> : <form className="create-portal-form" onSubmit={createPortal}><label>Nombre del portal<input value={portalName} onChange={(event) => setPortalName(event.target.value)} maxLength="80" placeholder="Ej. Orbital Soporte" required /></label><label>Descripción<input value={portalDescription} onChange={(event) => setPortalDescription(event.target.value)} maxLength="240" placeholder="¿Para qué se usará este espacio?" /></label><div><button type="submit" disabled={savingPortal}>{savingPortal ? "Creando…" : "Crear portal"}</button><button type="button" className="create-portal-cancel" onClick={() => { setShowPortalForm(false); setPortalError(""); }}>Cancelar</button></div></form>}{portalError && <p className="create-portal-error" role="alert">{portalError}</p>}</section>}
         {isAdmin && <a className="module-card portals-module" href="/admin/portales"><span className="module-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></svg></span><span className="module-tag">ACCESOS COMPARTIDOS</span><h2>Gestión de portales</h2><p>Administrá en un solo lugar los enlaces disponibles para Orbital Wallet y Orbital Pay.</p><span className="module-cta">Gestionar portales <b>→</b></span></a>}
@@ -3133,6 +3137,12 @@ function AppContent() {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
     return <Suspense fallback={<div className="app" style={getBrandStyles(content)} />}><AdminStudioPage content={content} getBrandStyles={getBrandStyles} Header={Header} onPublishedContent={setContent} /></Suspense>;
+  }
+
+  if (ruta === "admin/chat/reportes/conversaciones") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <Suspense fallback={<div className="app" style={getBrandStyles(content)} />}><ChatReportsSchemaPage content={content} getBrandStyles={getBrandStyles} Header={Header} /></Suspense>;
   }
 
   if (ruta === "admin/usuarios") {
