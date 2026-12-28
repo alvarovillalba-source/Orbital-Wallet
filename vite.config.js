@@ -256,7 +256,12 @@ async function registerFailedPassword(user, users) {
   return { locked: user.locked, permanent: user.permanentLock, blockedUntil }
 }
 
-function safeUser(user) {
+function localTotpBypassEnabled(request) {
+  return process.env.ORBITAL_LOCAL_TOTP_BYPASS === 'true'
+    && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request?.socket?.remoteAddress)
+}
+
+function safeUser(user, request) {
   const publicUser = { ...user }
   delete publicUser.password
   delete publicUser.passwordHash
@@ -264,6 +269,7 @@ function safeUser(user) {
   delete publicUser.totpSecret
   delete publicUser.totpLastStep
   publicUser.totpEnabled = Boolean(user.totpSecret)
+  publicUser.totpExemptLocally = localTotpBypassEnabled(request)
   return publicUser
 }
 
@@ -938,11 +944,11 @@ function comunicadosApi() {
             return response.end()
           }
           if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Orbital Studio está disponible solo para administración.' })
-          if (actor.mustChangePassword || actor.mustSetEmail || !actor.totpSecret) return sendJson(response, 403, { error: 'Completá la configuración de seguridad de tu cuenta para abrir Orbital Studio.' })
+          if (actor.mustChangePassword || actor.mustSetEmail || (!actor.totpSecret && !localTotpBypassEnabled(request))) return sendJson(response, 403, { error: 'Completá la configuración de seguridad de tu cuenta para abrir Orbital Studio.' })
         }
         if (actor?.mustChangePassword && (isDocumentAsset || isProtectedApi)) return sendJson(response, 403, { error: 'Cambiá tu contraseña temporal para continuar.' })
         if (actor?.mustSetEmail && isProtectedApi && pathname !== '/api/auth/profile-email') return sendJson(response, 403, { error: 'Asociá un correo electrónico para continuar.' })
-        if (actor && !actor.totpSecret && (isDocumentAsset || isProtectedApi) && !['/api/auth/profile-email', '/api/auth/totp/setup'].includes(pathname)) return sendJson(response, 403, { error: 'Configurá Google Authenticator para continuar.' })
+        if (actor && !actor.totpSecret && !localTotpBypassEnabled(request) && (isDocumentAsset || isProtectedApi) && !['/api/auth/profile-email', '/api/auth/totp/setup'].includes(pathname)) return sendJson(response, 403, { error: 'Configurá Google Authenticator para continuar.' })
         if (!isDocumentAsset) return next()
         if (!actor) return sendJson(response, 401, { error: 'Iniciá sesión para acceder al documento.' })
         if (!['GET', 'HEAD'].includes(request.method)) return sendJson(response, 405, { error: 'Método no permitido.' })
@@ -1861,7 +1867,7 @@ function comunicadosApi() {
         if (request.method !== 'GET') return next()
         const user = await currentSessionUser(request)
         if (!user) return sendJson(response, 401, { error: 'La sesión no está activa.' })
-        return sendJson(response, 200, { user: safeUser(user) })
+        return sendJson(response, 200, { user: safeUser(user, request) })
       })
 
       use('/api/auth/totp/setup', async (request, response, next) => {
@@ -1936,7 +1942,7 @@ function comunicadosApi() {
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) || normalized.length > 254) return sendJson(response, 400, { error: 'Ingresá un correo electrónico válido.' })
           if (!await verifyPassword(String(password || ''), actor.passwordHash)) return sendJson(response, 401, { error: 'La contraseña no es correcta.' })
           let acceptedStep = null
-          if (actor.totpSecret) {
+          if (actor.totpSecret && !localTotpBypassEnabled(request)) {
             acceptedStep = verifyTotp(decryptTotpSecret(actor.totpSecret), code)
             if (!acceptFreshTotpStep(actor.username, acceptedStep, actor.totpLastStep)) return sendJson(response, 401, { error: 'El código de autenticación no es válido o ya fue utilizado.' })
           }
@@ -1948,7 +1954,7 @@ function comunicadosApi() {
           if (acceptedStep !== null) user.totpLastStep = acceptedStep
           await writeData(usuariosFile, users)
           authActionAttempts.delete(attemptKey)
-          return sendJson(response, 200, { ok: true, email: normalized, user: safeUser(user) })
+          return sendJson(response, 200, { ok: true, email: normalized, user: safeUser(user, request) })
         } catch { return sendJson(response, 400, { error: 'No se pudo guardar el correo.' }) }
       })
 
@@ -1998,7 +2004,7 @@ function comunicadosApi() {
             reason, hadTotp, performedBy: String(actor.displayName || actor.name || actor.username), performedByUsername: actor.username,
           })
           await revokeUserSessions(user.username)
-          return sendJson(response, 200, { ok: true, user: safeUser(user) })
+          return sendJson(response, 200, { ok: true, user: safeUser(user, request) })
         } catch { return sendJson(response, 400, { error: 'No se pudo restablecer el 2FA ni registrar la acción.' }) }
       })
 
@@ -2066,7 +2072,7 @@ function comunicadosApi() {
             return sendJson(response, 401, { error: 'Usuario o contraseña incorrectos.' })
           }
 
-          if (user.totpSecret) {
+          if (user.totpSecret && !localTotpBypassEnabled(request)) {
             let acceptedStep = null
             try { acceptedStep = verifyTotp(decryptTotpSecret(user.totpSecret), otp) } catch { acceptedStep = null }
             if (!acceptFreshTotpStep(user.username, acceptedStep, user.totpLastStep)) {
@@ -2084,7 +2090,7 @@ function comunicadosApi() {
           await writeData(usuariosFile, users)
           loginAttempts.delete(accountKey)
           await issueSession(user, response, request)
-          return sendJson(response, 200, { user: safeUser(user) })
+          return sendJson(response, 200, { user: safeUser(user, request) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo procesar el inicio de sesión.' })
         }
@@ -2201,7 +2207,7 @@ function comunicadosApi() {
           user.mustChangePassword = true
           await writeData(usuariosFile, users)
           await revokeUserSessions(user.username)
-          return sendJson(response, 200, { ok: true, user: safeUser(user) })
+          return sendJson(response, 200, { ok: true, user: safeUser(user, request) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo restablecer la contraseña.' })
         }
@@ -2225,7 +2231,7 @@ function comunicadosApi() {
           user.permanentLock = false
           user.blockedByAdmin = false
           await writeData(usuariosFile, users)
-          return sendJson(response, 200, { ok: true, user: safeUser(user) })
+          return sendJson(response, 200, { ok: true, user: safeUser(user, request) })
         } catch {
           return sendJson(response, 400, { error: 'No se pudo desbloquear el usuario.' })
         }

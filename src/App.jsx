@@ -79,6 +79,14 @@ const DEFAULT_ADMIN_USERNAME = "admin";
 const ADMIN_ROLE = "administrador";
 const AGENT_ROLE = "agente";
 
+function localTotpExempt(user) {
+  return Boolean(user?.totpExemptLocally || window.ORBITAL_LOCAL_TOTP_BYPASS || ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname));
+}
+
+function totpSetupRequired(user) {
+  return !user?.totpEnabled && !localTotpExempt(user);
+}
+
 function formatSessionTimestamp(value) {
   if (!value) return "En curso";
   return new Intl.DateTimeFormat("es-PY", { dateStyle: "short", timeStyle: "short", timeZone: "America/Asuncion" }).format(new Date(value));
@@ -465,7 +473,7 @@ function guardarSesion(usuario) {
   }
   if (usuario.mustSetEmail) localStorage.setItem(ADMIN_MUST_SET_EMAIL_KEY, "true");
   else localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
-  if (usuario.totpEnabled) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
+  if (usuario.totpEnabled || localTotpExempt(usuario)) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
   else localStorage.setItem(ADMIN_MUST_SET_TOTP_KEY, "true");
   marcarActividadSesion();
 }
@@ -735,7 +743,7 @@ function Header({ content, username = "" }) {
           localStorage.setItem(ADMIN_SESSION_ROLE_KEY, user.role);
           if (user.mustSetEmail) localStorage.setItem(ADMIN_MUST_SET_EMAIL_KEY, "true");
           else localStorage.removeItem(ADMIN_MUST_SET_EMAIL_KEY);
-          if (user.totpEnabled) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
+          if (user.totpEnabled || localTotpExempt(user)) localStorage.removeItem(ADMIN_MUST_SET_TOTP_KEY);
           else localStorage.setItem(ADMIN_MUST_SET_TOTP_KEY, "true");
           if (roleChanged || projectsChanged) {
             const requiresPay = window.location.pathname.startsWith("/orbital-pay");
@@ -1106,7 +1114,7 @@ function PublicLoginSection({ redirectTo = "/admin" }) {
         && redirectTo !== "/"
         ? redirectTo
         : "/modulos";
-      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : usuario.mustSetEmail ? "/configurar-correo" : !usuario.totpEnabled ? "/cuenta/seguridad" : safeRedirect;
+      window.location.href = usuario.mustChangePassword ? "/cambiar-password" : usuario.mustSetEmail ? "/configurar-correo" : totpSetupRequired(usuario) ? "/cuenta/seguridad" : safeRedirect;
     } catch {
       setError("No se pudo conectar con el servidor de acceso.");
     }
@@ -1456,8 +1464,8 @@ function AccountSecurityPage({ content, username }) {
   useEffect(() => {
     fetch("/api/auth/session").then((r) => r.json()).then((data) => {
       setEmail(data.user?.email || "");
-      setEnabled(Boolean(data.user?.totpEnabled));
-      if (!data.user?.totpEnabled && !data.user?.mustSetEmail) startSetup();
+      setEnabled(Boolean(data.user?.totpEnabled && !localTotpExempt(data.user)));
+      if (totpSetupRequired(data.user) && !data.user?.mustSetEmail) startSetup();
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -1574,7 +1582,7 @@ function SetAccountEmailPage({ content, username }) {
       .then((response) => response.json())
       .then((result) => {
         setEmail(result.user?.email || "");
-        setNeedsOtp(Boolean(result.user?.totpEnabled));
+        setNeedsOtp(Boolean(result.user?.totpEnabled && !localTotpExempt(result.user)));
       })
       .catch(() => {});
   }, []);
@@ -1585,7 +1593,7 @@ function SetAccountEmailPage({ content, username }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       guardarSesion(result.user);
-      window.location.assign(result.user?.mustSetEmail ? "/configurar-correo" : result.user?.totpEnabled ? "/modulos" : "/cuenta/seguridad");
+      window.location.assign(result.user?.mustSetEmail ? "/configurar-correo" : totpSetupRequired(result.user) ? "/cuenta/seguridad" : "/modulos");
     } catch (saveError) { setError(saveError.message || "No se pudo guardar el correo."); setSaving(false); }
   };
   return <div className="app" style={getBrandStyles(content)}><Header content={content} /><main className="access-page"><section className="public-login-section">
@@ -1841,7 +1849,7 @@ function AdminPage({ adminSection, comunicados, content, onSave, onSaveContent, 
         window.location.assign("/configurar-correo");
         return;
       }
-      if (!usuario.totpEnabled) {
+      if (totpSetupRequired(usuario)) {
         window.location.assign("/cuenta/seguridad");
         return;
       }
@@ -2895,7 +2903,7 @@ function AppContent() {
   const usuarioSesion = leerSesionAdmin();
   const cambioPasswordPendiente = localStorage.getItem(ADMIN_MUST_CHANGE_PASSWORD_KEY) === "true";
   const emailPendiente = localStorage.getItem(ADMIN_MUST_SET_EMAIL_KEY) === "true";
-  const totpPendiente = localStorage.getItem(ADMIN_MUST_SET_TOTP_KEY) === "true";
+  const totpPendiente = localStorage.getItem(ADMIN_MUST_SET_TOTP_KEY) === "true" && !localTotpExempt();
 
   useEffect(() => {
     const prefetchFromLink = (event) => {
