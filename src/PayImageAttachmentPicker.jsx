@@ -3,7 +3,7 @@ import { getClipboardImageFiles } from "./payImageClipboard";
 
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime"];
 
-export default function PayImageAttachmentPicker({ files = [], onFiles, onRemove, multiple = false, maxFiles = 1, inputId, allowVideos = false }) {
+export default function PayImageAttachmentPicker({ files = [], onFiles, onRemove, multiple = false, maxFiles = 1, inputId, allowVideos = false, maxImageSizeMb = 12 }) {
   const acceptedTypes = allowVideos ? ACCEPTED_TYPES : ACCEPTED_TYPES.filter((type) => type.startsWith("image/"));
   const dropZoneRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -35,6 +35,6 @@ export default function PayImageAttachmentPicker({ files = [], onFiles, onRemove
       <span className="pay-image-drop-icon" aria-hidden="true">＋</span><div><strong>{dragging ? "Soltá el archivo aquí" : "Arrastrar o pegar"}</strong><small>{allowVideos ? "Arrastrá una imagen o un video. También podés pegar imágenes con Ctrl+V / ⌘V." : "Arrastrá una imagen o pasá el cursor por este panel y usá Ctrl+V / ⌘V."}</small></div>
     </section></div>
     {files.length > 0 && <ul className="pay-image-picker-files">{files.map((file, index) => <li key={`${file.name}-${index}`}><span>{file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB</span>{onRemove && <button type="button" onClick={() => onRemove(index)} aria-label={`Quitar ${file.name}`}>Quitar</button>}</li>)}</ul>}
-    <small className="pay-image-picker-hint">{allowVideos ? "PNG, JPG, WEBP o GIF; MP4, WEBM o MOV · imágenes hasta 12 MB y videos hasta 50 MB" : "PNG, JPG, WEBP o GIF · máximo 12 MB por imagen"} · hasta {maxFiles} archivos.</small>
+    <small className="pay-image-picker-hint">{allowVideos ? "PNG, JPG, WEBP o GIF; MP4, WEBM o MOV · imágenes hasta 12 MB y videos hasta 50 MB" : `PNG, JPG, WEBP o GIF · máximo ${maxImageSizeMb} MB por imagen`} · hasta {maxFiles} archivos.</small>
   </div>;
 }

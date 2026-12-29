@@ -181,8 +181,8 @@ test('API and static protections work in development and production preview', as
         assert.deepEqual(await payIncidentList.json(), [])
         const incidentResponse = await call('/api/pay/incidentes', { cookie: incidentPayCookie, body: {
           incidentDate: '2026-12-28', incidentTime: '10:15', casinoId: 'casino-pay-1', paymentMethod: 'BNF',
-          operation: 'Depósito', type: 'Depósito no acreditado', severity: 'Alta', playerId: 'player-1',
-          transactionId: 'tx-1', externalOrderId: 'order-1', amount: 100, description: 'El depósito no se acreditó.', initialAction: 'Se verificó el registro de transacción.',
+          operation: 'Depósito', type: 'Depósito no acreditado', severity: 'Alta', playerIds: 'player-1, player-2', assignedAdmin: 'Admin de guardia',
+          transactionId: 'tx-1', amount: 100, description: 'El depósito no se acreditó.', attachments: [{ name: 'captura.png', type: 'image/png', url: '/api/pay/caso-imagen?file=0123456789abcdef01234567.png' }],
         } })
         assert.equal(incidentResponse.status, 201)
         const incidentRecord = await incidentResponse.json()
@@ -190,9 +190,14 @@ test('API and static protections work in development and production preview', as
         assert.equal(incidentRecord.paymentMethod, 'BNF')
         assert.equal(incidentRecord.currency, 'PYG')
         assert.equal(incidentRecord.status, 'Abierto')
+        assert.equal(incidentRecord.operation, 'Depósito')
+        assert.equal(incidentRecord.assignedAdmin, 'Admin de guardia')
+        assert.equal(incidentRecord.playerIds, 'player-1, player-2')
+        assert.equal(incidentRecord.attachments.length, 1)
         assert.ok(incidentRecord.reportedAt)
         assert.equal((await call('/api/pay/incidentes', { cookie: incidentPayCookie, body: { incidentDate: '2026-12-28', incidentTime: '11:00', casinoId: 'casino-pay-1', paymentMethod: 'Personal Pay', operation: 'Depósito', type: 'Depósito no acreditado', severity: 'Media', description: 'Método no habilitado.' } })).status, 400)
         assert.equal((await call('/api/pay/incidentes', { cookie: incidentPayCookie, method: 'PUT', body: { id: incidentRecord.id, status: 'Resuelto', resolution: 'Ajuste confirmado.' } })).status, 403)
+        assert.equal((await call('/api/pay/incidentes', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: { id: incidentRecord.id, status: 'Resuelto', resolution: '' } })).status, 400)
         const resolvedIncident = await call('/api/pay/incidentes', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: { id: incidentRecord.id, status: 'Resuelto', resolution: 'Ajuste confirmado.' } })
         assert.equal(resolvedIncident.status, 200)
         assert.equal((await resolvedIncident.json()).status, 'Resuelto')

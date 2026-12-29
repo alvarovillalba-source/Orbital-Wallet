@@ -6668,7 +6668,12 @@ body {
 .pay-incident-heading { margin-bottom: 18px; }
 .pay-incident-form .pay-incident-wide { grid-column: 1 / -1; }
 .pay-incident-form textarea { min-height: 92px; }
-.pay-incident-count { margin-left: auto; color: #aeb9c9; font-size: 12px; font-weight: 700; }
+.pay-cases-list-panel > .pay-panel-title { min-width: 0; }
+.pay-cases-list-panel > .pay-panel-title > div { min-width: 0; }
+.pay-cases-list-panel .pay-incident-count { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: auto; min-height: 30px; margin-left: auto; padding: 5px 10px; border: 1px solid #384252; border-radius: 999px; background: #1a202a; color: #aeb9c9; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.pay-incident-auto-note { grid-column: 1 / -1; margin: 0; color: #aeb9c9; font-size: 12px; }
+.pay-incident-attachment { display: block; margin-top: 5px; color: #90baff; font-size: 12px; }
+.pay-incident-attachments { display: grid; gap: 8px; color: #e9edf5; font-size: 13px; font-weight: 700; }
 .pay-incident-filters { grid-template-columns: repeat(5, minmax(145px, 1fr)) auto; }
 .pay-incident-table { min-width: 1480px; }
 .pay-incident-table td { vertical-align: top; line-height: 1.5; }
@@ -6687,8 +6692,8 @@ body {
 .pay-incident-followup-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .pay-incident-followup-actions button { min-height: 42px; border: 1px solid #ed1b2f; border-radius: 8px; background: #ed1b2f; color: white; padding: 9px 13px; font: inherit; font-weight: 700; cursor: pointer; }
 .pay-incident-followup-actions button.is-secondary { border-color: #485264; background: transparent; }
-:root[data-theme="light"] .pay-incident-count { color: #526170; }
+:root[data-theme="light"] .pay-cases-list-panel .pay-incident-count { border-color: #cbd5e1; background: #f1f5f9; color: #526170; }
 :root[data-theme="light"] .pay-incident-followup label { color: #172b4d; }
 :root[data-theme="light"] .pay-incident-followup select,:root[data-theme="light"] .pay-incident-followup textarea { border-color: #cbd5e1; background: #fff; color: #172b4d; }
 @media (max-width: 1050px) { .pay-incident-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .pay-incident-form .pay-incident-wide { grid-column: auto; }.pay-incident-filters { grid-template-columns: 1fr; }.pay-incident-count { margin-left: 0; } }
+@media (max-width: 700px) { .pay-incident-form .pay-incident-wide,.pay-incident-form .pay-incident-auto-note { grid-column: auto; }.pay-incident-filters { grid-template-columns: 1fr; }.pay-cases-list-panel > .pay-panel-title { flex-wrap: wrap; }.pay-cases-list-panel .pay-incident-count { margin-left: 50px; } }

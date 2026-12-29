@@ -1494,7 +1494,7 @@ function comunicadosApi() {
             const id = String(input?.id || '')
             const status = String(input?.status || '')
             const resolution = typeof input?.resolution === 'string' ? input.resolution.trim() : ''
-            if (!id || !PAY_INCIDENT_STATUSES.includes(status) || resolution.length > 3000 || (status === 'Resuelto' && !resolution)) return sendJson(response, 400, { error: 'Revisá el estado y la nota de resolución.' })
+            if (!id || !PAY_INCIDENT_STATUSES.includes(status) || resolution.length > 3000 || (status === 'Resuelto' && !resolution)) return sendJson(response, 400, { error: 'Revisá el estado y escribí una respuesta de administración obligatoria para resolver el incidente.' })
             const incident = incidents.find((item) => item.id === id)
             if (!incident) return sendJson(response, 404, { error: 'No se encontró el incidente.' })
             incident.status = status
@@ -1512,11 +1512,11 @@ function comunicadosApi() {
           const operation = String(input?.operation || '')
           const type = String(input?.type || '')
           const severity = String(input?.severity || '')
+          const assignedAdmin = typeof input?.assignedAdmin === 'string' ? input.assignedAdmin.trim() : ''
           const description = typeof input?.description === 'string' ? input.description.trim() : ''
-          const initialAction = typeof input?.initialAction === 'string' ? input.initialAction.trim() : ''
-          const playerId = typeof input?.playerId === 'string' ? input.playerId.trim() : ''
+          const playerIds = typeof input?.playerIds === 'string' ? input.playerIds.trim() : ''
+          const attachments = Array.isArray(input?.attachments) ? input.attachments : []
           const transactionId = typeof input?.transactionId === 'string' ? input.transactionId.trim() : ''
-          const externalOrderId = typeof input?.externalOrderId === 'string' ? input.externalOrderId.trim() : ''
           const hasAmount = input?.amount !== null && input?.amount !== undefined && input?.amount !== ''
           const amount = hasAmount ? Number(input.amount) : null
           const parsedIncidentDate = new Date(`${incidentDate}T${incidentTime}:00Z`)
@@ -1526,7 +1526,8 @@ function comunicadosApi() {
             && parsedIncidentDate.toISOString().slice(0, 16) === `${incidentDate}T${incidentTime}`
           if (!validIncidentDateTime) return sendJson(response, 400, { error: 'Ingresá una fecha y hora válidas para el incidente.' })
           if (!PAY_INCIDENT_OPERATIONS.includes(operation) || !PAY_INCIDENT_TYPES.includes(type) || !PAY_INCIDENT_SEVERITIES.includes(severity)) return sendJson(response, 400, { error: 'Elegí una operación, un tipo y una severidad válidos.' })
-          if (!description || description.length > 5000 || initialAction.length > 3000 || playerId.length > 120 || transactionId.length > 160 || externalOrderId.length > 160) return sendJson(response, 400, { error: 'Completá el resumen y verificá los límites de texto de los demás campos.' })
+          if (!description || description.length > 5000 || !assignedAdmin || assignedAdmin.length > 120 || playerIds.length > 1000 || transactionId.length > 160) return sendJson(response, 400, { error: 'Completá el resumen, el administrador y verificá los límites de texto de los demás campos.' })
+          if (attachments.length > 4 || attachments.some((item) => !item || typeof item.name !== 'string' || item.name.length > 120 || !['image/png', 'image/jpeg', 'image/webp'].includes(item.type) || typeof item.url !== 'string' || !/^\/api\/pay\/caso-imagen\?file=[a-f0-9]{24}\.(png|jpg|webp)$/.test(item.url))) return sendJson(response, 400, { error: 'Adjuntá hasta 4 capturas PNG, JPG o WebP de hasta 2 MB cada una.' })
           if (hasAmount && (!Number.isFinite(amount) || amount <= 0 || amount > 100000000000000)) return sendJson(response, 400, { error: 'El monto afectado debe ser mayor que cero.' })
           const casinos = await readData(payCasinosFile)
           const casino = casinos.find((item) => String(item.id) === casinoId && item.status === 'Activo')
@@ -1540,9 +1541,9 @@ function comunicadosApi() {
           const reportedBy = String(actor.displayName || actor.name || actor.username || 'Equipo').trim().slice(0, 120)
           const incident = {
             id: randomBytes(16).toString('hex'), incidentDate, incidentTime, reportedAt,
-            casinoId: String(casino.id), casino: casino.name, paymentMethod, operation, type, severity,
-            status: 'Abierto', playerId, transactionId, externalOrderId, amount, currency,
-            description, initialAction, resolution: '', reportedBy, reportedByUsername: actor.username,
+            casinoId: String(casino.id), casino: casino.name, paymentMethod, operation, type, severity, assignedAdmin,
+            status: 'Abierto', playerIds, transactionId, amount, currency, attachments,
+            description, resolution: '', reportedBy, reportedByUsername: actor.username,
           }
           incidents.push(incident)
           await writeData(payIncidentsFile, incidents)
