@@ -17,6 +17,7 @@ const loadPayCaseRecordsPage = () => import("./PayCaseRecordsPage.jsx");
 const loadPayCaseChangeHistoryPage = () => import("./PayCaseChangeHistoryPage.jsx");
 const loadPayCasesPage = () => import("./PayCasesPage.jsx");
 const loadPayReportsPage = () => import("./PayReportsPage.jsx");
+const loadPayIncidentsPage = () => import("./PayIncidentsPage.jsx");
 const loadOrbitalWalletSimulatorPage = () => import("./OrbitalWalletSimulatorPage.jsx");
 const loadAdminDocumentEditorPage = () => import("./DocumentRichEditor.jsx");
 const loadAdminHtmlDocumentEditorPage = () => import("./HtmlDocumentEditor.jsx");
@@ -30,6 +31,7 @@ const PayCaseRecordsPage = lazy(loadPayCaseRecordsPage);
 const PayCaseChangeHistoryPage = lazy(loadPayCaseChangeHistoryPage);
 const PayCasesPage = lazy(loadPayCasesPage);
 const PayReportsPage = lazy(loadPayReportsPage);
+const PayIncidentsPage = lazy(loadPayIncidentsPage);
 const OrbitalWalletSimulatorPage = lazy(loadOrbitalWalletSimulatorPage);
 const AdminDocumentEditorPage = lazy(loadAdminDocumentEditorPage);
 const AdminHtmlDocumentEditorPage = lazy(loadAdminHtmlDocumentEditorPage);
@@ -44,6 +46,7 @@ const lazyRouteLoaders = [
   { matches: (path) => path === "/admin/pay/solicitudes-revisadas", load: loadPayCaseChangeHistoryPage },
   { matches: (path) => ["/orbital-pay/casos", "/admin/pay/casos"].includes(path), load: loadPayCasesPage },
   { matches: (path) => path === "/admin/pay/reportes", load: loadPayReportsPage },
+  { matches: (path) => ["/admin/pay/incidentes", "/orbital-pay/incidentes"].includes(path), load: loadPayIncidentsPage },
   { matches: (path) => path === "/simulador-orbital-wallet-app" || path === "/admin/simulador-orbital-wallet-app", load: loadOrbitalWalletSimulatorPage },
   { matches: (path) => path === "/admin/studio", load: loadAdminStudioPage },
   { matches: (path) => path === "/wallet/llamadas" || path === "/admin/wallet/llamadas", load: loadWalletCallAudiosPage },
@@ -1434,7 +1437,7 @@ function OrbitalPayPage({ content, comunicados = [] }) {
             <svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
           </a>
         )}
-        {isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
+        {isAdmin && <a className="pay-casino-action is-secondary" href="/admin/pay/opciones"><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" /></svg></span><span><strong>Administrar</strong><small>Casinos y métodos</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a>}<a className="pay-casino-action" href={isAdmin ? "/admin/pay/incidentes" : "/orbital-pay/incidentes"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span><strong>Reportar incidente</strong><small>Consultar y dar seguimiento</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action is-primary" href={isAdmin ? "/admin/pay/casos" : "/orbital-pay/casos"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /><rect x="3" y="3" width="18" height="18" rx="5" /></svg></span><span><strong>Registrar caso</strong><small>Nuevo depósito o retiro</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><a className="pay-casino-action" href={isAdmin ? "/admin/pay/registros" : "/orbital-pay/registros"}><span className="pay-casino-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r=".8" /><circle cx="4" cy="12" r=".8" /><circle cx="4" cy="18" r=".8" /></svg></span><span><strong>Ver registros</strong><small>Consultar actividad</small></span><svg className="pay-casino-action-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></a><div className="pay-total"><span className="pay-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3" /></svg></span><strong>{String(casinos.length).padStart(2, "0")}</strong><span>CASINOS REGISTRADOS</span></div></div></div>
       {error && <p className="pay-notice" role="alert">{error}</p>}
       <section className="pay-panel pay-list-panel"><div className="pay-panel-title"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><div><small>DIRECTORIO</small><h2>Casinos registrados</h2></div></div>{loading ? <p>Cargando casinos…</p> : casinos.filter((casino) => casino.status === "Activo").length ? <div className="casino-list">{casinos.filter((casino) => casino.status === "Activo").map((casino) => <article className="casino-row casino-report-row" key={casino.id}><div className="casino-avatar">{portalIconOptions.some(([value]) => value === casino.icon) ? <PortalIcon name={casino.icon} /> : casino.name.slice(0,1).toUpperCase()}</div><div className="casino-info"><strong>{casino.name}</strong><small>{casino.contact || "Sin contacto asignado"}</small></div><span className="casino-status is-active">{casino.status}</span><CasinoCasesPanel casino={casino} cases={savedCases} loading={casesLoading} /></article>)}</div> : <div className="casino-empty"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" /></svg></span><strong>Aún no hay casinos activos</strong><p>Los casinos activos aparecerán aquí.</p></div>}</section>
       <PayGuidesSection isAdmin={isAdmin} />
@@ -3225,6 +3228,12 @@ function AppContent() {
     return <PayCasesPage key="admin-cases" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
   }
 
+  if (ruta === "admin/pay/incidentes") {
+    if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
+    if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
+    return <PayIncidentsPage key="admin-pay-incidents" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin />;
+  }
+
   if (ruta === "admin/pay/reportes") {
     if (!usuarioSesion) return <AdminAccessRedirect target="/admin" />;
     if (leerRolSesionAdmin() !== ADMIN_ROLE) return <AdminAccessRedirect />;
@@ -3309,6 +3318,7 @@ function AppContent() {
   if (ruta === "orbital-pay/comunicados/anteriores") return <CommunicationsPage key="pay-comms-previous" comunicados={comunicadosPay} content={content} previousOnly project="pay" />;
   if (ruta === "orbital-pay/casos") return <PayCasesPage key="user-cases" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} />;
   if (ruta === "orbital-pay/registros") return <PayCaseRecordsPage key="user-records" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} currentUsername={usuarioSesion} />;
+  if (ruta === "orbital-pay/incidentes") return <PayIncidentsPage key="user-pay-incidents" content={content} getBrandStyles={getBrandStyles} Header={Header} isAdmin={false} />;
   if (ruta.startsWith("orbital-pay/guia/")) {
     const [, , guideId, action] = ruta.split("/");
     if (action === "editar") return <AdminAccessRedirect target="/orbital-pay" />;

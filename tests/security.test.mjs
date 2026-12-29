@@ -128,6 +128,8 @@ test('API and static protections work in development and production preview', as
       ])
       write('data/modulos.json', [{ id: 'sira-pay', name: 'SiraPay', description: 'SiraPay' }])
       write('data/portales.json', [])
+      write('data/pay-casinos.json', [{ id: 'casino-pay-1', name: 'Casino de prueba', status: 'Activo', currency: 'PYG', paymentMethods: ['BNF'] }])
+      write('data/pay-incidents.json', [])
       write('data/usuarios-sesiones.json', [])
       write('data/site-config.json', { categories: [{ target: 'review', documents: [] }], faqContent: 'private-wallet', processes: [{ title: 'private-process' }], mainLogoUrl: '' })
       write('data/comunicados.json', [{ project: 'wallet', message: 'private-wallet' }, { project: 'pay', message: 'private-pay' }])
@@ -170,6 +172,30 @@ test('API and static protections work in development and production preview', as
         assert.equal(anonymousStudio.status, 302)
         assert.equal(anonymousStudio.headers.get('location'), '/admin')
         const adminCookie = await login('admin')
+        assert.equal((await call('/api/pay/incidentes')).status, 403)
+        const walletOnlyCookie = await login('agent')
+        assert.equal((await call('/api/pay/incidentes', { cookie: walletOnlyCookie })).status, 403)
+        const incidentPayCookie = await login('pay-only')
+        const payIncidentList = await call('/api/pay/incidentes', { cookie: incidentPayCookie })
+        assert.equal(payIncidentList.status, 200)
+        assert.deepEqual(await payIncidentList.json(), [])
+        const incidentResponse = await call('/api/pay/incidentes', { cookie: incidentPayCookie, body: {
+          incidentDate: '2026-12-28', incidentTime: '10:15', casinoId: 'casino-pay-1', paymentMethod: 'BNF',
+          operation: 'Depósito', type: 'Depósito no acreditado', severity: 'Alta', playerId: 'player-1',
+          transactionId: 'tx-1', externalOrderId: 'order-1', amount: 100, description: 'El depósito no se acreditó.', initialAction: 'Se verificó el registro de transacción.',
+        } })
+        assert.equal(incidentResponse.status, 201)
+        const incidentRecord = await incidentResponse.json()
+        assert.equal(incidentRecord.casino, 'Casino de prueba')
+        assert.equal(incidentRecord.paymentMethod, 'BNF')
+        assert.equal(incidentRecord.currency, 'PYG')
+        assert.equal(incidentRecord.status, 'Abierto')
+        assert.ok(incidentRecord.reportedAt)
+        assert.equal((await call('/api/pay/incidentes', { cookie: incidentPayCookie, body: { incidentDate: '2026-12-28', incidentTime: '11:00', casinoId: 'casino-pay-1', paymentMethod: 'Personal Pay', operation: 'Depósito', type: 'Depósito no acreditado', severity: 'Media', description: 'Método no habilitado.' } })).status, 400)
+        assert.equal((await call('/api/pay/incidentes', { cookie: incidentPayCookie, method: 'PUT', body: { id: incidentRecord.id, status: 'Resuelto', resolution: 'Ajuste confirmado.' } })).status, 403)
+        const resolvedIncident = await call('/api/pay/incidentes', { cookie: adminCookie, method: 'PUT', headers: { 'x-admin-password': password }, body: { id: incidentRecord.id, status: 'Resuelto', resolution: 'Ajuste confirmado.' } })
+        assert.equal(resolvedIncident.status, 200)
+        assert.equal((await resolvedIncident.json()).status, 'Resuelto')
         const adminStudio = await call('/orbital-studio.html', { cookie: adminCookie })
         assert.equal(adminStudio.status, 200)
         assert.match(await adminStudio.text(), /Studio/)
@@ -243,7 +269,7 @@ test('API and static protections work in development and production preview', as
           body: Buffer.from('not-a-real-png'),
         })
         assert.equal((await imageUpload()).status, 403)
-        const agentCookie = await login('agent')
+        const agentCookie = walletOnlyCookie
         assert.equal((await call('/orbital-studio.html', { cookie: agentCookie })).status, 403)
         assert.equal((await imageUpload(agentCookie)).status, 403)
         assert.equal((await call('/document-assets/old.html', { cookie: agentCookie })).status, 403)
@@ -264,7 +290,7 @@ test('API and static protections work in development and production preview', as
         const streamed = await fetch(base + '/api/auth/login', { method: 'POST', duplex: 'half', body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('x'.repeat(9000))); controller.close() } }) })
         assert.equal(streamed.status, 413)
         assert.equal((await call('/api/auth/login', { body: { username: 'admin', password }, headers: { Origin: 'https://evil.example' } })).status, 403)
-        const payCookie = await login('pay-only')
+        const payCookie = incidentPayCookie
         assert.equal((await call('/document-assets/old.html', { cookie: payCookie })).status, 200)
         const payUpload = await fetch(base + '/api/pay/caso-imagen', {
           method: 'POST', headers: { Cookie: payCookie, 'Content-Type': 'image/png' }, body: capture,

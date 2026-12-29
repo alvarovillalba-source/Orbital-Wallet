@@ -5,7 +5,7 @@ import path from 'node:path'
 
 const datasets = {
   comunicados: [], 'site-config': null, 'simulator-config': {},
-  usuarios: null, 'pay-casinos': [], 'pay-cases': [],
+  usuarios: null, 'pay-casinos': [], 'pay-cases': [], 'pay-incidents': [],
   'pay-casos-eliminados': [], 'pay-casos-solicitudes': [],
   'pay-guides': [], notificaciones: [], portales: [], modulos: [],
   'usuarios-sesiones': [], 'usuarios-intentos-acceso': [], 'usuarios-bajas': [],
@@ -89,6 +89,11 @@ export async function initializeDataStore() {
   await collection.updateOne(
     { _id: 'wallet-call-audios' },
     { $setOnInsert: { revision: 0, values: { 'wallet-call-audios': { inline: [] } } } },
+    { upsert: true },
+  )
+  await collection.updateOne(
+    { _id: 'pay-incidents' },
+    { $setOnInsert: { revision: 0, values: { 'pay-incidents': { inline: [] } } } },
     { upsert: true },
   )
   await collection.updateOne(

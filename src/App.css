@@ -6661,3 +6661,34 @@ body {
   .admin-user-2fa-controls { grid-template-columns:1fr; }
   .admin-password-form .admin-user-2fa-controls button { width:100%; }
 }
+
+
+/* Orbital Pay incident reporting */
+.pay-incidents-page { max-width: 1380px; }
+.pay-incident-heading { margin-bottom: 18px; }
+.pay-incident-form .pay-incident-wide { grid-column: 1 / -1; }
+.pay-incident-form textarea { min-height: 92px; }
+.pay-incident-count { margin-left: auto; color: #aeb9c9; font-size: 12px; font-weight: 700; }
+.pay-incident-filters { grid-template-columns: repeat(5, minmax(145px, 1fr)) auto; }
+.pay-incident-table { min-width: 1480px; }
+.pay-incident-table td { vertical-align: top; line-height: 1.5; }
+.pay-incident-table details { min-width: 180px; max-width: 360px; }
+.pay-incident-table details summary { cursor: pointer; }
+.pay-incident-table details p { margin: 8px 0 0; white-space: pre-wrap; }
+.pay-incident-severity,.pay-incident-status { display: inline-block; border-radius: 999px; padding: 4px 8px; background: #303846; color: #e9edf5; font-size: 11px; font-weight: 750; white-space: nowrap; }
+.pay-incident-severity.is-alta,.pay-incident-severity.is-crítica { background: #642433; color: #ffd4dc; }
+.pay-incident-status.is-abierto,.pay-incident-status.is-escalado { background: #642433; color: #ffd4dc; }
+.pay-incident-status.is-resuelto { background: #17442f; color: #c9f2d6; }
+.pay-incident-status.is-en-análisis,.pay-incident-status.is-esperando-respuesta { background: #263e60; color: #d2e2ff; }
+.pay-incident-followup { width: min(560px, calc(100vw - 32px)); }
+.pay-incident-followup form { display: grid; gap: 14px; }
+.pay-incident-followup label { display: grid; gap: 6px; color: #e9edf5; font-size: 13px; font-weight: 700; }
+.pay-incident-followup select,.pay-incident-followup textarea { width: 100%; border: 1px solid #3a4454; border-radius: 8px; background: #0d1118; color: #f1f4f8; padding: 10px 12px; font: inherit; }
+.pay-incident-followup-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.pay-incident-followup-actions button { min-height: 42px; border: 1px solid #ed1b2f; border-radius: 8px; background: #ed1b2f; color: white; padding: 9px 13px; font: inherit; font-weight: 700; cursor: pointer; }
+.pay-incident-followup-actions button.is-secondary { border-color: #485264; background: transparent; }
+:root[data-theme="light"] .pay-incident-count { color: #526170; }
+:root[data-theme="light"] .pay-incident-followup label { color: #172b4d; }
+:root[data-theme="light"] .pay-incident-followup select,:root[data-theme="light"] .pay-incident-followup textarea { border-color: #cbd5e1; background: #fff; color: #172b4d; }
+@media (max-width: 1050px) { .pay-incident-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .pay-incident-form .pay-incident-wide { grid-column: auto; }.pay-incident-filters { grid-template-columns: 1fr; }.pay-incident-count { margin-left: 0; } }

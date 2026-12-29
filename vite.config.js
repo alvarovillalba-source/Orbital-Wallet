@@ -12,6 +12,7 @@ import path from 'node:path'
 import TurndownService from 'turndown'
 import { marked } from 'marked'
 import { PAY_CURRENCY_CODES, PAY_CURRENCIES_WITHOUT_DECIMALS } from './src/payCurrencies.js'
+import { PAY_INCIDENT_OPERATIONS, PAY_INCIDENT_SEVERITIES, PAY_INCIDENT_STATUSES, PAY_INCIDENT_TYPES } from './src/payIncidentTypes.js'
 import { TOTP_RESET_REASONS } from './src/userSecurity.js'
 
 const comunicadosFile = path.resolve(process.cwd(), 'data/comunicados.json')
@@ -20,6 +21,7 @@ const simulatorConfigFile = path.resolve(process.cwd(), 'data/simulator-config.j
 const usuariosFile = path.resolve(process.cwd(), 'data/usuarios.json')
 const payCasinosFile = path.resolve(process.cwd(), 'data/pay-casinos.json')
 const payCasesFile = path.resolve(process.cwd(), 'data/pay-cases.json')
+const payIncidentsFile = path.resolve(process.cwd(), 'data/pay-incidents.json')
 const deletedPayCasesFile = path.resolve(process.cwd(), 'data/pay-casos-eliminados.json')
 const payCaseChangeRequestsFile = path.resolve(process.cwd(), 'data/pay-casos-solicitudes.json')
 const payGuidesFile = path.resolve(process.cwd(), 'data/pay-guides.json')
@@ -1474,6 +1476,78 @@ function comunicadosApi() {
           await writeDataBatch(changes)
           return sendJson(response, 200, { ok: true, request: changeRequest })
         } catch { return sendJson(response, 400, { error: 'No se pudo resolver la solicitud.' }) }
+      })
+
+      use('/api/pay/incidentes', async (request, response, next) => {
+        if (!['GET', 'POST', 'PUT'].includes(request.method)) return next()
+        const actor = await currentSessionUser(request)
+        if (!actor || (actor.role !== 'administrador' && !actor.projects?.includes('pay'))) return sendJson(response, 403, { error: 'No tenés acceso a Orbital Pay.' })
+        if (request.method === 'GET') {
+          const incidents = await readData(payIncidentsFile)
+          return sendJson(response, 200, incidents.sort((a, b) => `${b.incidentDate}T${b.incidentTime}`.localeCompare(`${a.incidentDate}T${a.incidentTime}`)))
+        }
+        try {
+          const input = await readRequestBody(request)
+          const incidents = await readData(payIncidentsFile)
+          if (request.method === 'PUT') {
+            if (actor.role !== 'administrador') return sendJson(response, 403, { error: 'Solo administración puede actualizar el seguimiento.' })
+            const id = String(input?.id || '')
+            const status = String(input?.status || '')
+            const resolution = typeof input?.resolution === 'string' ? input.resolution.trim() : ''
+            if (!id || !PAY_INCIDENT_STATUSES.includes(status) || resolution.length > 3000 || (status === 'Resuelto' && !resolution)) return sendJson(response, 400, { error: 'Revisá el estado y la nota de resolución.' })
+            const incident = incidents.find((item) => item.id === id)
+            if (!incident) return sendJson(response, 404, { error: 'No se encontró el incidente.' })
+            incident.status = status
+            incident.resolution = resolution
+            incident.updatedAt = new Date().toISOString()
+            incident.updatedBy = String(actor.displayName || actor.name || actor.username || 'Administración').slice(0, 120)
+            await writeData(payIncidentsFile, incidents)
+            return sendJson(response, 200, incident)
+          }
+
+          const incidentDate = String(input?.incidentDate || '')
+          const incidentTime = String(input?.incidentTime || '')
+          const casinoId = String(input?.casinoId || '')
+          const paymentMethod = String(input?.paymentMethod || '')
+          const operation = String(input?.operation || '')
+          const type = String(input?.type || '')
+          const severity = String(input?.severity || '')
+          const description = typeof input?.description === 'string' ? input.description.trim() : ''
+          const initialAction = typeof input?.initialAction === 'string' ? input.initialAction.trim() : ''
+          const playerId = typeof input?.playerId === 'string' ? input.playerId.trim() : ''
+          const transactionId = typeof input?.transactionId === 'string' ? input.transactionId.trim() : ''
+          const externalOrderId = typeof input?.externalOrderId === 'string' ? input.externalOrderId.trim() : ''
+          const hasAmount = input?.amount !== null && input?.amount !== undefined && input?.amount !== ''
+          const amount = hasAmount ? Number(input.amount) : null
+          const parsedIncidentDate = new Date(`${incidentDate}T${incidentTime}:00Z`)
+          const validIncidentDateTime = /^\d{4}-\d{2}-\d{2}$/.test(incidentDate)
+            && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(incidentTime)
+            && Number.isFinite(parsedIncidentDate.getTime())
+            && parsedIncidentDate.toISOString().slice(0, 16) === `${incidentDate}T${incidentTime}`
+          if (!validIncidentDateTime) return sendJson(response, 400, { error: 'Ingresá una fecha y hora válidas para el incidente.' })
+          if (!PAY_INCIDENT_OPERATIONS.includes(operation) || !PAY_INCIDENT_TYPES.includes(type) || !PAY_INCIDENT_SEVERITIES.includes(severity)) return sendJson(response, 400, { error: 'Elegí una operación, un tipo y una severidad válidos.' })
+          if (!description || description.length > 5000 || initialAction.length > 3000 || playerId.length > 120 || transactionId.length > 160 || externalOrderId.length > 160) return sendJson(response, 400, { error: 'Completá el resumen y verificá los límites de texto de los demás campos.' })
+          if (hasAmount && (!Number.isFinite(amount) || amount <= 0 || amount > 100000000000000)) return sendJson(response, 400, { error: 'El monto afectado debe ser mayor que cero.' })
+          const casinos = await readData(payCasinosFile)
+          const casino = casinos.find((item) => String(item.id) === casinoId && item.status === 'Activo')
+          if (!casino) return sendJson(response, 400, { error: 'Elegí un casino activo configurado en Orbital Pay.' })
+          if (!(casino.paymentMethods || []).includes(paymentMethod)) return sendJson(response, 400, { error: 'Elegí un método habilitado para el casino seleccionado.' })
+          const currency = monedaSegunCasino(casino)
+          if (hasAmount && !currency) return sendJson(response, 400, { error: 'No se pudo determinar la moneda del casino.' })
+          if (hasAmount && !montoUsaDecimales(currency) && !Number.isInteger(amount)) return sendJson(response, 400, { error: `El monto en ${currency} debe ser entero.` })
+          if (hasAmount && montoUsaDecimales(currency) && Math.abs(amount * 100 - Math.round(amount * 100)) >= 1e-7) return sendJson(response, 400, { error: `El monto en ${currency} admite hasta dos decimales.` })
+          const reportedAt = new Date().toISOString()
+          const reportedBy = String(actor.displayName || actor.name || actor.username || 'Equipo').trim().slice(0, 120)
+          const incident = {
+            id: randomBytes(16).toString('hex'), incidentDate, incidentTime, reportedAt,
+            casinoId: String(casino.id), casino: casino.name, paymentMethod, operation, type, severity,
+            status: 'Abierto', playerId, transactionId, externalOrderId, amount, currency,
+            description, initialAction, resolution: '', reportedBy, reportedByUsername: actor.username,
+          }
+          incidents.push(incident)
+          await writeData(payIncidentsFile, incidents)
+          return sendJson(response, 201, incident)
+        } catch { return sendJson(response, 400, { error: 'No se pudo guardar el incidente.' }) }
       })
 
       use('/api/pay/casos', async (request, response, next) => {
