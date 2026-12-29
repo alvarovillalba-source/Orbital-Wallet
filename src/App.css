@@ -6674,6 +6674,7 @@ body {
 .pay-incident-auto-note { grid-column: 1 / -1; margin: 0; color: #aeb9c9; font-size: 12px; }
 .pay-incident-attachment { display: block; margin-top: 5px; color: #90baff; font-size: 12px; }
 .pay-incident-attachments { display: grid; gap: 8px; color: #e9edf5; font-size: 13px; font-weight: 700; }
+.pay-incident-status-comment { min-width: 180px; max-width: 360px; margin: 0; white-space: pre-wrap; }
 .pay-incident-filters { grid-template-columns: repeat(5, minmax(145px, 1fr)) auto; }
 .pay-incident-table { min-width: 1480px; }
 .pay-incident-table td { vertical-align: top; line-height: 1.5; }

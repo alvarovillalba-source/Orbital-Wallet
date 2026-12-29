@@ -1497,10 +1497,18 @@ function comunicadosApi() {
             if (!id || !PAY_INCIDENT_STATUSES.includes(status) || resolution.length > 3000 || (status === 'Resuelto' && !resolution)) return sendJson(response, 400, { error: 'Revisá el estado y escribí una respuesta de administración obligatoria para resolver el incidente.' })
             const incident = incidents.find((item) => item.id === id)
             if (!incident) return sendJson(response, 404, { error: 'No se encontró el incidente.' })
+            const updatedAt = new Date().toISOString()
+            const updatedBy = String(actor.displayName || actor.name || actor.username || 'Administración').trim().slice(0, 120)
+            const statusHistory = Array.isArray(incident.statusHistory) ? [...incident.statusHistory] : []
+            if (!statusHistory.length && (incident.updatedAt || incident.updatedBy || incident.resolution)) {
+              statusHistory.push({ status: incident.status, updatedAt: incident.updatedAt || incident.reportedAt, updatedBy: incident.updatedBy || 'Administración', comment: incident.resolution || '' })
+            }
+            statusHistory.push({ status, updatedAt, updatedBy, comment: resolution })
             incident.status = status
             incident.resolution = resolution
-            incident.updatedAt = new Date().toISOString()
-            incident.updatedBy = String(actor.displayName || actor.name || actor.username || 'Administración').slice(0, 120)
+            incident.updatedAt = updatedAt
+            incident.updatedBy = updatedBy
+            incident.statusHistory = statusHistory
             await writeData(payIncidentsFile, incidents)
             return sendJson(response, 200, incident)
           }
